@@ -1,0 +1,223 @@
+version: '3.8' # Docker Compose 파일 형식 버전, 3.8은 최신 기능 지원
+
+services: # 컨테이너들을 정의하는 최상위 섹션
+  
+  nginx: # nginx 서비스명 정의
+    image: nginx:alpine # 경량화된 Alpine Linux 기반 nginx 이미지 사용
+    container_name: main-nginx # 컨테이너 실행 시 고정된 이름 지정
+    ports: # 호스트와 컨테이너 간 포트 매핑
+      - "80:80" # HTTP 트래픽, 외부 접근 허용
+      - "443:443" # HTTPS 트래픽, SSL/TLS 연결용, 외부 접근 허용
+    volumes: # 호스트와 컨테이너 간 파일/폴더 공유
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro # nginx 설정파일 마운트, ro=읽기전용
+      - ./nginx/ssl:/etc/nginx/ssl:ro # SSL 인증서 파일들 마운트
+      - ./logs/nginx:/var/log/nginx # nginx 로그 파일들을 호스트에 저장
+    depends_on: # 서비스 시작 순서 의존성 정의
+      - spring-app # spring-app이 먼저 시작된 후 nginx 시작
+      - ai-service-backup # AI 백업 서비스도 준비된 후 시작
+    networks: # 사용할 네트워크 지정
+      - app-network # 커스텀 네트워크에 연결
+    restart: unless-stopped # 컨테이너 재시작 정책, 수동 중지가 아닌 이상 항상 재시작
+    deploy: # 리소스 제한 설정
+      resources:
+        limits:
+          memory: 200M # 메모리 사용량 상한선
+          cpus: '0.3' # CPU 사용량 상한선, 0.3코어
+        reservations: # 최소 보장 리소스
+          memory: 100M # 최소 메모리 보장
+          cpus: '0.1' # 최소 CPU 보장
+
+  spring-app: # Spring Boot 백엔드 애플리케이션
+    build: # 이미지를 빌드해서 사용
+      context: ./backend # Dockerfile이 있는 디렉토리 경로
+      dockerfile: ./spring/Dockerfile # 사용할 Dockerfile 이름
+    container_name: main-spring-app # 컨테이너 고유 이름
+    ports:
+      - "127.0.0.1:8081:8081" # Spring Boot 포트, 로컬에서만 접근 가능 (nginx를 통해서만 외부 접근)
+    environment: # 환경변수 설정
+      - SPRING_PROFILES_ACTIVE=production # Spring 실행 프로파일
+      - SERVER_PORT=8081 # Spring Boot 내부 포트도 8081로 변경
+      - DB_HOST=jikimandhide # 데이터베이스 호스트명 (서비스명)
+      - DB_PORT=3306 # MySQL 기본 포트
+      - DB_NAME=myapp # 데이터베이스 이름
+      - DB_USER=jikimandhide # DB 사용자명
+      - DB_PASSWORD= ${DB_PASSWORD}# DB 비밀번호
+      - REDIS_HOST=redis # Redis 서버 호스트명
+      - REDIS_PORT=6379 # Redis 기본 포트
+      - JWT_SECRET=${JWT_SECRET} # JWT 시크릿 키
+      - AI_SERVICE_URL=http://ai-service-backup:8000 # 로컬 AI 서비스 URL
+      - AI_SERVICE_EXTERNAL_URL=http://${AI_EC2_PRIVATE_IP}:8000 # 외부 AI 서버 URL
+    volumes:
+      - ./logs/spring:/app/logs # Spring 애플리케이션 로그 저장
+      - ./uploads:/app/uploads # 파일 업로드 디렉토리 공유
+    depends_on: # 의존성 서비스들
+      - mysql # DB가 먼저 시작되어야 함
+      - redis # 캐시 서버가 먼저 시작되어야 함
+    networks:
+      - app-network # 내부 통신용 네트워크
+    restart: unless-stopped # 장애 시 자동 재시작
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G # Spring Boot JVM 메모리 제한
+          cpus: '1.5' # CPU 사용량 제한
+        reservations:
+          memory: 800M # 최소 메모리 보장
+          cpus: '0.8' # 최소 CPU 보장
+    healthcheck: # 컨테이너 상태 확인
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"] # 헬스체크 명령어
+      interval: 30s # 30초마다 상태 확인
+      timeout: 10s # 10초 대기 후 타임아웃
+      retries: 3 # 3번 실패하면 unhealthy로 판정
+      start_period: 60s # 시작 후 60초 대기 후 헬스체크 시작
+
+  mysql: # MySQL 데이터베이스 서비스
+    image: mysql:8.0.36 # MySQL 8.0 공식 이미지 사용
+    container_name: main-mysql # 컨테이너 이름
+    environment: # MySQL 초기 설정 환경변수
+      - TZ=Asia/Seoul # 타임존 설정
+      - MYSQL_DATABASE=myapp # 생성할 데이터베이스 이름
+      - MYSQL_USER=jikimandhide # 생성할 사용자명
+      - MYSQL_PASSWORD=${DB_PASSWORD} # 사용자 비밀번호
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD} # root 계정 비밀번호
+      - MYSQL_CHARACTER_SET_SERVER=utf8mb4 # 문자셋 설정
+      - MYSQL_COLLATION_SERVER=utf8mb4_unicode_ci # 콜레이션 설정
+    volumes:
+      - mysql_data:/var/lib/mysql # 데이터 영구 저장용 볼륨
+      - ./database/init:/docker-entrypoint-initdb.d # 초기화 SQL 스크립트들
+      - ./mysql/conf.d:/etc/mysql/conf.d # MySQL 설정 파일들
+    ports:
+      - "127.0.0.1:3306:3306" # MySQL 포트, 로컬에서만 접근 가능 (보안상 외부 접근 차단)
+    networks:
+      - app-network # 내부 네트워크 연결
+    restart: unless-stopped # DB는 항상 실행 상태 유지
+    deploy:
+      resources:
+        limits:
+          memory: 800M # MySQL 메모리 제한
+          cpus: '0.5' # CPU 사용량 제한
+        reservations:
+          memory: 400M # 최소 메모리 보장
+          cpus: '0.2' # 최소 CPU 보장
+    healthcheck: # DB 상태 확인
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "appuser", "-papppass123"] # MySQL 연결 테스트
+      interval: 30s # 30초마다 확인
+      timeout: 10s # 타임아웃 10초
+      retries: 3 # 3번 실패 시 unhealthy
+      start_period: 60s # MySQL 초기화 시간을 고려해 60초 대기
+
+  redis: # Redis 캐시 서버
+    image: redis:7-alpine # Redis 7 Alpine 버전
+    container_name: main-redis # 컨테이너 이름
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru # Redis 실행 옵션들, AOF 활성화, 메모리 제한, LRU 정책
+    environment:
+      - TZ=Asia/Seoul # 타임존 설정
+    ports:
+      - "127.0.0.1:6379:6379" # Redis 포트, 로컬에서만 접근 가능 (캐시는 내부용)
+    volumes:
+      - redis_data:/data # Redis 데이터 영구 저장
+      - ./redis/redis.conf:/usr/local/etc/redis/redis.conf # Redis 설정 파일
+    networks:
+      - app-network # 내부 네트워크 연결
+    restart: unless-stopped # 캐시 서버 항상 실행
+    deploy:
+      resources:
+        limits:
+          memory: 300M # Redis 메모리 제한
+          cpus: '0.3' # CPU 사용량 제한
+        reservations:
+          memory: 128M # 최소 메모리 보장
+          cpus: '0.1' # 최소 CPU 보장
+    healthcheck: # Redis 상태 확인
+      test: ["CMD", "redis-cli", "ping"] # Redis ping 명령어로 상태 확인
+      interval: 15s # 15초마다 확인
+      timeout: 3s # 3초 타임아웃
+      retries: 3 # 3번 실패 시 unhealthy
+
+jenkins: # CI/CD 자동화 도구 (회사 설정 반영)
+    image: jenkins/jenkins:lts # Jenkins LTS 버전 (Alpine 제거)
+    container_name: jenkins # 컨테이너 이름
+    ports:
+      - "8080:8080" # Jenkins 웹 UI 포트, 외부 접근 허용 (회사 설정대로 8080)
+      - "127.0.0.1:50000:50000" # Jenkins 에이전트 통신용 포트, 로컬에서만 접근
+    environment:
+      - JENKINS_OPTS="--httpPort=8080" # Jenkins HTTP 포트 설정
+    volumes:
+      - /home/ubuntu/cicd/jenkins-data:/var/jenkins_home # 회사 설정대로 jenkins-data 경로 사용
+      - /var/run/docker.sock:/var/run/docker.sock # Docker 소켓 마운트 (Jenkins에서 Docker 명령 실행용)
+      - ./jenkins/scripts:/usr/share/jenkins/scripts # 커스텀 스크립트들
+    user: root # Docker 소켓 접근을 위해 root 권한 필요
+    networks:
+      - app-network # 내부 네트워크 연결
+    restart: unless-stopped # CI/CD 서비스 항상 실행
+    deploy:
+      resources:
+        limits:
+          memory: 800M # Jenkins 메모리 제한
+          cpus: '0.5' # CPU 사용량 제한
+        reservations:
+          memory: 400M # 최소 메모리 보장
+          cpus: '0.2' # 최소 CPU 보장
+
+  ai-service-backup: # 백업용 AI 추론 서비스 (텍스트 분류만 담당) / 전용 AI 서버 장애 시 서비스 연속성을 보장
+    build: # AI 서비스 이미지 빌드
+      context: ./ai-service # AI 서비스 소스코드 디렉토리
+      dockerfile: Dockerfile # AI 서비스용 Dockerfile
+    container_name: main-ai-backup # 컨테이너 이름
+    ports:
+      - "127.0.0.1:8001:8000" # AI 서비스 포트, 로컬에서만 접근 (내부 백업용)
+    environment:
+      - AI_MODE=backup # AI 서비스 모드 설정
+      - MODELS=text_classifier # 텍스트 분류 모델만 로드
+      - OPTIMIZATION=cpu_intensive # CPU 최적화 모드
+      - LOG_LEVEL=INFO # 로그 레벨
+      - MAX_WORKERS=2 # 워커 프로세스 수
+    volumes:
+      - ./ai-models:/app/models:ro # AI 모델 파일들 읽기전용 마운트
+      - ./logs/ai:/app/logs # AI 서비스 로그 저장
+    networks:
+      - app-network # 내부 네트워크 연결
+    restart: unless-stopped # AI 서비스 항상 실행
+    deploy:
+      resources:
+        limits:
+          memory: 1G # AI 모델 로딩용 메모리 제한
+          cpus: '1' # CPU 사용량 제한
+        reservations:
+          memory: 512M # 최소 메모리 보장
+          cpus: '0.5' # 최소 CPU 보장
+    healthcheck: # AI 서비스 상태 확인
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"] # 헬스체크 API 호출
+      interval: 30s # 30초마다 확인
+      timeout: 15s # 15초 타임아웃 (모델 로딩 시간 고려)
+      retries: 3 # 3번 실패 시 unhealthy
+      start_period: 120s # AI 모델 로딩 시간을 고려해 2분 대기
+
+volumes: # 데이터 영구 저장용 볼륨들 정의
+  mysql_data: # MySQL 데이터 볼륨
+    driver: local # 로컬 저장소 사용
+    driver_opts: # 드라이버 옵션
+      type: none # 바인드 마운트 타입
+      o: bind # 바인드 옵션
+      device: ./data/mysql # 호스트의 실제 저장 경로
+  redis_data: # Redis 데이터 볼륨
+    driver: local # 로컬 저장소 사용
+    driver_opts:
+      type: none # 바인드 마운트 타입
+      o: bind # 바인드 옵션
+      device: ./data/redis # 호스트의 실제 저장 경로
+  jenkins_data: # Jenkins 데이터 볼륨
+    driver: local # 로컬 저장소 사용
+    driver_opts:
+      type: none # 바인드 마운트 타입
+      o: bind # 바인드 옵션
+      device: ./data/jenkins # 호스트의 실제 저장 경로
+
+networks: # 네트워크 정의
+  app-network: # 애플리케이션용 커스텀 네트워크
+    driver: bridge # 브리지 네트워크 드라이버 사용
+    ipam: # IP 주소 관리 설정
+      config:
+        - subnet: 172.20.0.0/16 # 네트워크 서브넷 범위 설정
+    driver_opts: # 네트워크 드라이버 옵션
+      com.docker.network.bridge.name: main-network # 브리지 이름
