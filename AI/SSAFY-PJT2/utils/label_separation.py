@@ -246,7 +246,7 @@ def main(csv_file_path, output_dir='separated_labels', remove_multilabel=False):
 
 # 실행
 if __name__ == "__main__":
-    csv_path = "complete_dataset copy 2.csv"
+    csv_path = "complete_dataset.csv"
     
     # 기본 실행 (원본 파일 유지)
     result = main(csv_path)
