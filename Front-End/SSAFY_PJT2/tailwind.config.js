@@ -9,6 +9,9 @@ export default {
     'bg-my-grey', // 747474, 연한 글씨
     'bg-mid-grey', // B8B3B3, 탭
     'bg-my-white/50', // FFFFFF, 사이드바 선택될 때
+    'bg-toggle-grey', // 969397, 토글 껐을 때
+    'bg-toggle-off-grey', // DADADA, 토글 껐을 때 원
+    'bg-toggle-on-grey', // F3F3F3, 토글 켰을 때 원
 
     'text-my-black',
     'text-my-grey',
@@ -31,6 +34,9 @@ export default {
         'mid-grey': '#B8B3B3',
         'my-white': '#FFFFFF',
         'line-grey': '#D6D6D6',
+        'toggle-grey': '#969397',
+        'toggle-on-grey': '#F3F3F3',
+        'toggle-off-grey': '#DADADA',
       },
     },
   },
