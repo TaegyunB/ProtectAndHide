@@ -1,6 +1,7 @@
 // import React from "react";
 import { createRoot } from 'react-dom/client';
 import { useEffect, useState, useCallback } from 'react';
+import ToggleButton from '../../components/commons/ToggleButton';
 
 type Settings = {
   showIcon?: boolean;
@@ -63,14 +64,13 @@ function Options() {
               background: '#fff',
             }}
           >
-            <label style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <input
-                type="checkbox"
-                checked={showIcon}
-                onChange={(e) => setShowIcon(e.target.checked)}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <ToggleButton
+                isOn={showIcon}
+                onToggle={() => setShowIcon(!showIcon)}
               />
-              아이콘 버튼 보이기
-            </label>
+              <span>아이콘 버튼 보이기</span>
+            </div>
 
             <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
               <button
