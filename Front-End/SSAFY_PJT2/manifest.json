@@ -7,10 +7,10 @@
     "default_popup": "src/pages/popup/popup.html"
   },
   "icons": {
-    "16": "src/assets/icons/icon16.png",
-    "32": "src/assets/icons/icon32.png",
-    "48": "src/assets/icons/icon48.png",
-    "128": "src/assets/icons/icon128.png"
+    "16": "src/assets/icons/logo.png",
+    "32": "src/assets/icons/logo.png",
+    "48": "src/assets/icons/logo.png",
+    "128": "src/assets/icons/logo.png"
   },
   "options_ui": {
     "page": "src/pages/options/option.html",
@@ -20,5 +20,21 @@
     "service_worker": "src/background.ts",
     "type": "module"
   },
-  "permissions": ["storage"]
+  "permissions": ["storage"],
+
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["src/pages/iconButton/iconMenu.ts"],
+      "run_at": "document_idle"
+    }
+  ],
+
+  "web_accessible_resources": [
+    {
+      "resources": ["src/assets/icons/logo.png"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+   
 }
