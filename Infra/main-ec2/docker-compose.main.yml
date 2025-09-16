@@ -1,0 +1,93 @@
+# Infra/main-ec2/docker-compose.main.yml
+version: '3.8'
+
+services:
+  jenkins:
+    image: jenkins/jenkins:lts
+    container_name: main-jenkins
+    ports:
+      - "9090:8080"
+      - "50000:50000"
+    volumes:
+      - /home/ubuntu/cicd/jenkins-data:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /home/ubuntu/ssh-keys:/var/jenkins_home/.ssh:ro
+      - /home/ubuntu/app:/var/jenkins_home/workspace
+    #user: root
+    networks:
+      - main-network
+    restart: unless-stopped
+
+  fastapi-ai-service:
+    build:
+      context: ../../AI/SSAFY-PJT2          # 실제 FastAPI 소스코드 경로
+      dockerfile: Dockerfile                # AI/SSAFY-PJT2/Dockerfile 사용
+    container_name: main-fastapi
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - AI_MODEL_PATH=/app/models
+      - REDIS_URL=redis://redis:6379
+      - LOG_LEVEL=INFO
+    volumes:
+      - /home/ubuntu/app/models:/app/models     # ✅ EC2의 실제 모델 저장소
+      - /home/ubuntu/app/logs/fastapi:/app/logs # ✅ EC2의 실제 로그 저장소
+    depends_on:
+      - redis
+    networks:
+      - main-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+
+  redis:
+    image: redis:7-alpine
+    container_name: main-redis
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - main-network
+    restart: unless-stopped
+
+  extension-builder:
+    build:
+      context: ../../Front-End/SSAFY_PJT2    # 크롬 익스텐션 소스코드 경로
+      dockerfile: Dockerfile                 # Front-End/SSAFY_PJT2/Dockerfile 사용
+    container_name: main-extension-builder
+    volumes:
+      - extension-downloads:/var/www/html/downloads
+      - ./extension-web:/var/www/html       # nginx에서 서빙할 정적 파일
+    networks:
+      - main-network
+    restart: "no"                           # 빌드 완료 후 자동 종료
+
+  nginx:
+    image: nginx:alpine
+    container_name: main-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./logs/nginx:/var/log/nginx
+      - extension-downloads:/var/www/html/downloads  # 익스텐션 다운로드 파일
+      - ./extension-web:/var/www/html/extension     # 익스텐션 다운로드 페이지
+    depends_on:
+      - fastapi-ai-service
+    networks:
+      - main-network
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  extension-downloads:
+
+networks:
+  main-network:
+    driver: bridge
