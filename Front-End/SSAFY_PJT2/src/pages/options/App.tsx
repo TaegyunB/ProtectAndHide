@@ -23,7 +23,7 @@ const OptionsApp: React.FC = () => {
   return (
     <div className="flex h-screen">
       <SideBar selectedMenu={selectedMenu} onMenuClick={setSelectedMenu} />
-      <div className="flex-1 p-8">{renderPage()}</div>
+      <div className="flex-1 p-14">{renderPage()}</div>
     </div>
   );
 };
