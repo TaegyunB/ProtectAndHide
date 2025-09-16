@@ -12,7 +12,7 @@ pipeline {
     stages {
         stage('Checkout') {
             steps {
-                git branch: 'main', 
+                git branch: 'master', 
                     credentialsId: 'gitlab-token',
                     url: "${GITLAB_REPO}"
             }
@@ -37,9 +37,15 @@ pipeline {
                         it.startsWith('Infra/support-ec2/')          // Support EC2 인프라 변경
                     } ? 'true' : 'false'
                     
+                    env.DEPLOY_EXTENSION = changes.any { 
+                        it.startsWith('Front-End/SSAFY_PJT2/') ||    // 크롬 익스텐션 소스코드 변경
+                        it.startsWith('Infra/main-ec2/')             // 메인 EC2 인프라 변경 시에도 익스텐션 재빌드
+                    } ? 'true' : 'false'
+                    
                     echo "🔍 변경 감지 결과:"
                     echo "  • 메인 EC2 배포: ${env.DEPLOY_MAIN}"
                     echo "  • Support EC2 배포: ${env.DEPLOY_SUPPORT}"
+                    echo "  • 크롬 익스텐션 배포: ${env.DEPLOY_EXTENSION}"
                 }
             }
         }
@@ -126,6 +132,52 @@ pipeline {
                                 
                                 echo '✅ Support EC2 배포 완료'
                             "
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Deploy Chrome Extension') {
+            when {
+                anyOf {
+                    environment name: 'DEPLOY_EXTENSION', value: 'true'
+                    expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 }
+                }
+            }
+            steps {
+                script {
+                    echo "🚀 크롬 익스텐션 빌드 및 배포 시작..."
+                    
+                    withCredentials([
+                        file(credentialsId: 'main-env-file', variable: 'MAIN_ENV')
+                    ]) {
+                        sh '''
+                            # Front-End 소스코드 복사
+                            cp -r Front-End ${MAIN_DEPLOY_PATH}/
+                            
+                            cd ${MAIN_DEPLOY_PATH}
+                            export $(cat .env | xargs)
+                            
+                            # 기존 익스텐션 빌더 컨테이너 정리
+                            echo "🔄 기존 익스텐션 빌더 정리 중..."
+                            docker-compose -f docker-compose.main.yml stop extension-builder || true
+                            docker-compose -f docker-compose.main.yml rm -f extension-builder || true
+                            
+                            # 새 익스텐션 빌드 및 ZIP 생성
+                            echo "📦 크롬 익스텐션 빌드 중..."
+                            docker-compose -f docker-compose.main.yml build extension-builder
+                            docker-compose -f docker-compose.main.yml up --no-deps extension-builder
+                            
+                            # 빌드된 ZIP 파일을 nginx에서 서빙할 수 있도록 복사
+                            echo "📋 익스텐션 다운로드 파일 준비 중..."
+                            docker cp main-extension-builder:/var/www/html/downloads ./extension-downloads || true
+                            
+                            # Nginx 재시작하여 새 파일 반영
+                            docker-compose -f docker-compose.main.yml restart nginx
+                            
+                            echo "✅ 크롬 익스텐션 배포 완료"
+                            echo "📥 다운로드 URL: http://$(curl -s ifconfig.me)/extension/"
                         '''
                     }
                 }
