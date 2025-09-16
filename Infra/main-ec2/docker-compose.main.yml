@@ -1,4 +1,4 @@
-# infra/main-ec2/docker-compose.main.yml
+# Infra/main-ec2/docker-compose.main.yml
 version: '3.8'
 
 services:
@@ -13,22 +13,15 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /home/ubuntu/ssh-keys:/var/jenkins_home/.ssh:ro
       - /home/ubuntu/app:/var/jenkins_home/workspace
-    user: root
-    environment:
-      - JENKINS_OPTS=--httpPort=8080
+    #user: root
     networks:
       - main-network
     restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          memory: 1G
-          cpus: '1.0'
 
   fastapi-ai-service:
     build:
-      context: ../../backend/fastapi-service
-      dockerfile: Dockerfile
+      context: ../../AI/SSAFY-PJT2          # 실제 FastAPI 소스코드 경로
+      dockerfile: Dockerfile                # AI/SSAFY-PJT2/Dockerfile 사용
     container_name: main-fastapi
     ports:
       - "127.0.0.1:8000:8000"
@@ -37,8 +30,8 @@ services:
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
-      - ./models:/app/models
-      - ./logs/fastapi:/app/logs
+      - /home/ubuntu/app/models:/app/models     # ✅ EC2의 실제 모델 저장소
+      - /home/ubuntu/app/logs/fastapi:/app/logs # ✅ EC2의 실제 로그 저장소
     depends_on:
       - redis
     networks:
