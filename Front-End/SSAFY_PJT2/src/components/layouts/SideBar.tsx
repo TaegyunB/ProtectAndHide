@@ -14,7 +14,9 @@ const SideBar: React.FC<SideBarProps> = ({
   const menuItems = ['일반', '필터링 설정', '가이드'];
 
   return (
-    <div className={`w-80 h-screen flex flex-col bg-${theme.myLightGrey}`}>
+    <div
+      className={`w-80 h-screen flex flex-col bg-${theme.myLightGrey} fixed left-0 top-0`}
+    >
       {/* 헤더 섹션 */}
       <div
         className={`p-4 pt-10 flex items-center justify-center bg-${theme.myLightGrey}`}
