@@ -1,7 +1,7 @@
 /** CleanView: FAB + Menu + Loading-Color (fetch/XHR/SPA/IMG) */
 
-const ROOT_ID = "cv-left-fab-root";
-const SHADOW_HOST_ID = "cv-left-fab-shadow-host";
+const ROOT_ID = 'cv-left-fab-root';
+const SHADOW_HOST_ID = 'cv-left-fab-shadow-host';
 
 type Settings = { showIcon?: boolean };
 
@@ -21,17 +21,19 @@ let inited = false;
 let removeGlobalHandlers: (() => void) | null = null;
 
 function createShadowHost() {
-  const existing = document.getElementById(SHADOW_HOST_ID) as HTMLElement | null;
+  const existing = document.getElementById(
+    SHADOW_HOST_ID,
+  ) as HTMLElement | null;
   if (existing) return existing;
 
-  const host = document.createElement("div");
+  const host = document.createElement('div');
   host.id = SHADOW_HOST_ID;
-  host.style.position = "fixed";
-  host.style.left = "max(16px, env(safe-area-inset-left))";
-  host.style.bottom = "max(16px, env(safe-area-inset-bottom))";
-  host.style.zIndex = "2147483647";
-  host.style.transform = "none";
-  host.style.filter = "none";
+  host.style.position = 'fixed';
+  host.style.left = 'max(16px, env(safe-area-inset-left))';
+  host.style.bottom = 'max(16px, env(safe-area-inset-bottom))';
+  host.style.zIndex = '2147483647';
+  host.style.transform = 'none';
+  host.style.filter = 'none';
 
   (document.documentElement || document.body || document).appendChild(host);
   return host;
@@ -39,10 +41,10 @@ function createShadowHost() {
 
 function ensureRootInShadow() {
   const host = createShadowHost();
-  const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+  const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   let root = shadow.getElementById(ROOT_ID);
   if (!root) {
-    root = document.createElement("div");
+    root = document.createElement('div');
     root.id = ROOT_ID;
     shadow.appendChild(root);
   }
@@ -61,9 +63,9 @@ function removeRoot() {
 
 function buildUI() {
   const { root, shadow } = ensureRootInShadow();
-  root.innerHTML = "";
+  root.innerHTML = '';
 
-  const style = document.createElement("style");
+  const style = document.createElement('style');
   style.textContent = `
   :host { all: initial; }
   :host{
@@ -161,46 +163,51 @@ function buildUI() {
   shadow.appendChild(style);
 
   // 버튼
-  const btn = document.createElement("button");
-  btn.className = "btn";
-  btn.setAttribute("aria-label", "CleanView 메뉴");
-  btn.setAttribute("aria-haspopup", "menu");
-  btn.setAttribute("aria-expanded", "false");
-  btn.setAttribute("title", "CleanView 메뉴");
-  btn.style.pointerEvents = "auto";
+  const btn = document.createElement('button');
+  btn.className = 'btn';
+  btn.setAttribute('aria-label', 'CleanView 메뉴');
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('title', 'CleanView 메뉴');
+  btn.style.pointerEvents = 'auto';
 
   // 로고 (배경이미지로 넣던 것을 분리)
-  const logo = document.createElement("span");
-  logo.className = "logo";
-  logo.style.backgroundImage = `url(${chrome.runtime.getURL("src/assets/icons/logo.png")})`;
+  const logo = document.createElement('span');
+  logo.className = 'logo';
+  logo.style.backgroundImage = `url(${chrome.runtime.getURL(
+    'src/assets/icons/logo.png',
+  )})`;
   btn.appendChild(logo);
 
   // 내부 색상 오버레이(옵션)
-  const fill = document.createElement("span");
-  fill.className = "fill";
+  const fill = document.createElement('span');
+  fill.className = 'fill';
   btn.appendChild(fill);
 
   // 메뉴
-  const menu = document.createElement("div");
-  menu.className = "menu";
-  menu.setAttribute("role", "menu");
-  menu.setAttribute("tabindex", "-1");
-  menu.style.pointerEvents = "auto";
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('tabindex', '-1');
+  menu.style.pointerEvents = 'auto';
 
   const makeItem = (label: string, onClick: () => void) => {
-    const a = document.createElement("button");
-    a.className = "item";
+    const a = document.createElement('button');
+    a.className = 'item';
     a.textContent = label;
-    a.setAttribute("role", "menuitem");
-    a.addEventListener("click", () => { hideMenu(); onClick(); });
+    a.setAttribute('role', 'menuitem');
+    a.addEventListener('click', () => {
+      hideMenu();
+      onClick();
+    });
     return a;
   };
 
-  const goSettings = makeItem("설정으로 가기", () => {
-    chrome.runtime.sendMessage({ type: "OPEN_OPTIONS" });
+  const goSettings = makeItem('설정으로 가기', () => {
+    chrome.runtime.sendMessage({ type: 'OPEN_OPTIONS' });
   });
-  const closeBtn = makeItem("아이콘 닫기", async () => {
-    const { settings } = await chrome.storage.sync.get(["settings"]);
+  const closeBtn = makeItem('아이콘 닫기', async () => {
+    const { settings } = await chrome.storage.sync.get(['settings']);
     const s: Settings = { ...(settings as Settings), showIcon: false };
     await chrome.storage.sync.set({ settings: s });
   });
@@ -214,8 +221,8 @@ function buildUI() {
     const r = btn.getBoundingClientRect();
     const prevDisplay = menu.style.display;
     const prevVis = (menu.style as any).visibility;
-    menu.style.display = "block";
-    (menu.style as any).visibility = "hidden";
+    menu.style.display = 'block';
+    (menu.style as any).visibility = 'hidden';
 
     const mw = menu.offsetWidth || 180;
     const mh = menu.offsetHeight || 0;
@@ -226,65 +233,78 @@ function buildUI() {
 
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
-    (menu.style as any).visibility = prevVis || "visible";
-    menu.style.display = prevDisplay || "none";
+    (menu.style as any).visibility = prevVis || 'visible';
+    menu.style.display = prevDisplay || 'none';
   };
 
   const showMenu = () => {
     positionMenu();
-    menu.style.display = "block";
-    btn.setAttribute("aria-expanded", "true");
-    (menu.querySelector(".item") as HTMLButtonElement | null)?.focus();
+    menu.style.display = 'block';
+    btn.setAttribute('aria-expanded', 'true');
+    (menu.querySelector('.item') as HTMLButtonElement | null)?.focus();
   };
   const hideMenu = () => {
-    menu.style.display = "none";
-    btn.setAttribute("aria-expanded", "false");
+    menu.style.display = 'none';
+    btn.setAttribute('aria-expanded', 'false');
   };
 
-  btn.addEventListener("click", (e) => {
+  btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const open = menu.style.display !== "none" && menu.style.display !== "";
+    const open = menu.style.display !== 'none' && menu.style.display !== '';
     open ? hideMenu() : showMenu();
   });
 
   // 바깥 클릭 닫기
   const onDocClick = (ev: MouseEvent) => {
     const path = (ev.composedPath?.() ?? []) as EventTarget[];
-    const inside = path.includes(btn) || path.includes(menu) || path.includes((shadow as any).host);
+    const inside =
+      path.includes(btn) ||
+      path.includes(menu) ||
+      path.includes((shadow as any).host);
     if (!inside) hideMenu();
   };
-  document.addEventListener("click", onDocClick, true);
+  document.addEventListener('click', onDocClick, true);
 
   // 열려 있을 때 스크롤/리사이즈 시 위치 재계산
-  const onRelayout = () => { if (menu.style.display === "block") positionMenu(); };
-  window.addEventListener("resize", onRelayout);
-  window.addEventListener("scroll", onRelayout, true);
+  const onRelayout = () => {
+    if (menu.style.display === 'block') positionMenu();
+  };
+  window.addEventListener('resize', onRelayout);
+  window.addEventListener('scroll', onRelayout, true);
 
   const onUnload = () => {
-    document.removeEventListener("click", onDocClick, true);
-    window.removeEventListener("resize", onRelayout);
-    window.removeEventListener("scroll", onRelayout, true);
+    document.removeEventListener('click', onDocClick, true);
+    window.removeEventListener('resize', onRelayout);
+    window.removeEventListener('scroll', onRelayout, true);
   };
-  window.addEventListener("beforeunload", onUnload);
+  window.addEventListener('beforeunload', onUnload);
   removeGlobalHandlers = onUnload;
 
   // ====== 로딩 감지 (초기 + SPA + fetch/XHR + IMG) ======
-  const prefersReduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
-  let isInitialLoading = document.readyState !== "complete";
+  const prefersReduced =
+    window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+  let isInitialLoading = document.readyState !== 'complete';
   let isRouteLoading = false;
   let pending = 0;
   let idleTimer: number | undefined;
 
-  const imgState = new WeakMap<HTMLImageElement, { pending: boolean; key: string | null }>();
+  const imgState = new WeakMap<
+    HTMLImageElement,
+    { pending: boolean; key: string | null }
+  >();
 
   const setLoadingVisual = (active: boolean) => {
-    if (prefersReduced) { btn.classList.toggle("loading", false); return; }
-    btn.classList.toggle("loading", active);
+    if (prefersReduced) {
+      btn.classList.toggle('loading', false);
+      return;
+    }
+    btn.classList.toggle('loading', active);
   };
   const scheduleIdleCheck = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = window.setTimeout(() => {
-      if (pending === 0) setLoadingVisual(isInitialLoading || isRouteLoading || pending > 0);
+      if (pending === 0)
+        setLoadingVisual(isInitialLoading || isRouteLoading || pending > 0);
     }, 600);
   };
   const applyLoading = () => {
@@ -295,14 +315,21 @@ function buildUI() {
   if (isInitialLoading) {
     applyLoading();
     const onReady = () => {
-      if (document.readyState === "complete") {
+      if (document.readyState === 'complete') {
         isInitialLoading = false;
         applyLoading();
-        document.removeEventListener("readystatechange", onReady);
+        document.removeEventListener('readystatechange', onReady);
       }
     };
-    document.addEventListener("readystatechange", onReady);
-    window.addEventListener("load", () => { isInitialLoading = false; applyLoading(); }, { once: true });
+    document.addEventListener('readystatechange', onReady);
+    window.addEventListener(
+      'load',
+      () => {
+        isInitialLoading = false;
+        applyLoading();
+      },
+      { once: true },
+    );
   } else {
     applyLoading();
   }
@@ -311,58 +338,113 @@ function buildUI() {
   const patchHistory = () => {
     if (window.__cv_hist_patched__) return;
     window.__cv_hist_patched__ = true;
-    const fire = () => { isRouteLoading = true; applyLoading(); };
-    const origPush = history.pushState.bind(history) as typeof history.pushState;
-    const origReplace = history.replaceState.bind(history) as typeof history.replaceState;
-    history.pushState = function (...args: PushArgs) { const r = origPush(...args); fire(); return r; } as typeof history.pushState;
-    history.replaceState = function (...args: ReplaceArgs) { const r = origReplace(...args); fire(); return r; } as typeof history.replaceState;
-    window.addEventListener("popstate", fire);
+    const fire = () => {
+      isRouteLoading = true;
+      applyLoading();
+    };
+    const origPush = history.pushState.bind(
+      history,
+    ) as typeof history.pushState;
+    const origReplace = history.replaceState.bind(
+      history,
+    ) as typeof history.replaceState;
+    history.pushState = function (...args: PushArgs) {
+      const r = origPush(...args);
+      fire();
+      return r;
+    } as typeof history.pushState;
+    history.replaceState = function (...args: ReplaceArgs) {
+      const r = origReplace(...args);
+      fire();
+      return r;
+    } as typeof history.replaceState;
+    window.addEventListener('popstate', fire);
   };
   patchHistory();
 
   // YouTube 네이티브 이벤트
-  window.addEventListener("yt-navigate-start", () => { isRouteLoading = true; applyLoading(); }, true);
-  window.addEventListener("yt-navigate-finish", () => { isRouteLoading = false; scheduleIdleCheck(); }, true);
+  window.addEventListener(
+    'yt-navigate-start',
+    () => {
+      isRouteLoading = true;
+      applyLoading();
+    },
+    true,
+  );
+  window.addEventListener(
+    'yt-navigate-finish',
+    () => {
+      isRouteLoading = false;
+      scheduleIdleCheck();
+    },
+    true,
+  );
 
   // fetch 추적
   if (!window.__cv_fetch_patched__) {
     window.__cv_fetch_patched__ = true;
     const origFetch = window.fetch.bind(window) as typeof window.fetch;
     (window as any).fetch = (...args: FetchArgs) => {
-      pending++; applyLoading();
-      return origFetch(...args).finally(() => { pending = Math.max(0, pending - 1); scheduleIdleCheck(); });
+      pending++;
+      applyLoading();
+      return origFetch(...args).finally(() => {
+        pending = Math.max(0, pending - 1);
+        scheduleIdleCheck();
+      });
     };
   }
 
   // XHR 추적
   if (!window.__cv_xhr_patched__) {
     window.__cv_xhr_patched__ = true;
-    const origOpen: typeof XMLHttpRequest.prototype.open = XMLHttpRequest.prototype.open;
-    const origSend: typeof XMLHttpRequest.prototype.send = XMLHttpRequest.prototype.send;
+    const origOpen: typeof XMLHttpRequest.prototype.open =
+      XMLHttpRequest.prototype.open;
+    const origSend: typeof XMLHttpRequest.prototype.send =
+      XMLHttpRequest.prototype.send;
 
-    function openPatched(this: XMLHttpRequest, method: string, url: string | URL): void;
-    function openPatched(this: XMLHttpRequest, method: string, url: string | URL, async: boolean, username?: string | null, password?: string | null): void;
+    function openPatched(
+      this: XMLHttpRequest,
+      method: string,
+      url: string | URL,
+    ): void;
+    function openPatched(
+      this: XMLHttpRequest,
+      method: string,
+      url: string | URL,
+      async: boolean,
+      username?: string | null,
+      password?: string | null,
+    ): void;
     function openPatched(this: XMLHttpRequest, ...args: any[]): void {
-      this.addEventListener("loadend", () => { pending = Math.max(0, pending - 1); scheduleIdleCheck(); });
+      this.addEventListener('loadend', () => {
+        pending = Math.max(0, pending - 1);
+        scheduleIdleCheck();
+      });
       (origOpen as any).apply(this, args);
     }
-    XMLHttpRequest.prototype.open = openPatched as typeof XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open =
+      openPatched as typeof XMLHttpRequest.prototype.open;
 
     function sendPatched(this: XMLHttpRequest): void;
-    function sendPatched(this: XMLHttpRequest, body: Document | BodyInit | null): void;
+    function sendPatched(
+      this: XMLHttpRequest,
+      body: Document | BodyInit | null,
+    ): void;
     function sendPatched(this: XMLHttpRequest, ...args: any[]): void {
-      pending++; applyLoading();
+      pending++;
+      applyLoading();
       (origSend as any).apply(this, args);
     }
-    XMLHttpRequest.prototype.send = sendPatched as typeof XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send =
+      sendPatched as typeof XMLHttpRequest.prototype.send;
   }
 
   // IMG 추적
   const computeImgKey = (img: HTMLImageElement) => {
-    const srcset = img.getAttribute("srcset");
-    const src = img.currentSrc || img.src || "";
+    const srcset = img.getAttribute('srcset');
+    const src = img.currentSrc || img.src || '';
     return srcset ? `srcset:${srcset}|src:${src}` : `src:${src}`;
-    };
+  };
   const imgStateMap = imgState;
   const beginTrackImg = (img: HTMLImageElement) => {
     const key = computeImgKey(img);
@@ -370,7 +452,8 @@ function buildUI() {
     if (state?.pending && state.key === key) return;
 
     if (!img.complete) {
-      pending++; applyLoading();
+      pending++;
+      applyLoading();
       imgStateMap.set(img, { pending: true, key });
       const onceDone = () => {
         const st = imgStateMap.get(img);
@@ -380,30 +463,43 @@ function buildUI() {
           pending = Math.max(0, pending - 1);
           scheduleIdleCheck();
         }
-        img.removeEventListener("load", onceDone);
-        img.removeEventListener("error", onceDone);
+        img.removeEventListener('load', onceDone);
+        img.removeEventListener('error', onceDone);
       };
-      img.addEventListener("load", onceDone, { once: true });
-      img.addEventListener("error", onceDone, { once: true });
+      img.addEventListener('load', onceDone, { once: true });
+      img.addEventListener('error', onceDone, { once: true });
     } else {
       imgStateMap.set(img, { pending: false, key });
     }
   };
 
-  Array.from(document.images).forEach((img) => beginTrackImg(img as HTMLImageElement));
+  Array.from(document.images).forEach((img) =>
+    beginTrackImg(img as HTMLImageElement),
+  );
   const mo = new MutationObserver((mutations) => {
     for (const m of mutations) {
-      if (m.type === "childList") {
+      if (m.type === 'childList') {
         m.addedNodes.forEach((n) => {
           if (n instanceof HTMLImageElement) beginTrackImg(n);
-          else if (n instanceof Element) n.querySelectorAll("img").forEach((img) => beginTrackImg(img as HTMLImageElement));
+          else if (n instanceof Element)
+            n.querySelectorAll('img').forEach((img) =>
+              beginTrackImg(img as HTMLImageElement),
+            );
         });
-      } else if (m.type === "attributes" && m.target instanceof HTMLImageElement) {
+      } else if (
+        m.type === 'attributes' &&
+        m.target instanceof HTMLImageElement
+      ) {
         beginTrackImg(m.target);
       }
     }
   });
-  mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "srcset"] });
+  mo.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['src', 'srcset'],
+  });
 
   // DOM 정리
   root.appendChild(btn);
@@ -422,16 +518,19 @@ function applyVisibility(s?: Settings) {
 
 async function _init() {
   if (window.top !== window) return;
-  if (document.getElementById(SHADOW_HOST_ID)) { inited = true; return; }
+  if (document.getElementById(SHADOW_HOST_ID)) {
+    inited = true;
+    return;
+  }
 
   buildUI(); // 아이콘을 먼저 띄움
   try {
-    const { settings } = await chrome.storage.sync.get(["settings"]);
+    const { settings } = await chrome.storage.sync.get(['settings']);
     if ((settings as Settings)?.showIcon === false) removeRoot();
   } catch {}
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "sync" || !changes.settings) return;
+    if (area !== 'sync' || !changes.settings) return;
     applyVisibility(changes.settings.newValue as Settings | undefined);
   });
 }
