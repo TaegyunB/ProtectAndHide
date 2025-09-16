@@ -44,7 +44,7 @@ const ToggleButton: React.FC<ToggleButtonProps> = ({
           left: isOn 
             ? `calc(100% - ${currentSize.thumb} - 3px)` 
             : '3px',
-          transform: 'translateY(-50%)',   // 토글버튼 중앙 정렬렬
+          transform: 'translateY(-50%)',   // 토글버튼 중앙 정렬
         }}
         className={`
           rounded-full absolute transition-all duration-200 ease-in-out shadow-sm
