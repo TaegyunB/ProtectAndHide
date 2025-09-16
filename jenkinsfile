@@ -1,0 +1,291 @@
+// jenkinsfile (프로젝트 루트)
+pipeline {
+    agent any
+    
+    environment {
+        SUPPORT_EC2_IP = credentials('support-ec2-ip') // Jenkins에 저장된 Support EC2 IP
+        GITLAB_REPO = 'https://lab.ssafy.com/s13-bigdata-dist-sub1/S13P21A207.git'
+        MAIN_DEPLOY_PATH = '/home/ubuntu/app'
+        SUPPORT_DEPLOY_PATH = '/home/ubuntu/app'
+    }
+    
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'master', 
+                    credentialsId: 'gitlab-token',
+                    url: "${GITLAB_REPO}"
+            }
+        }
+        
+        stage('Detect Changes') {
+            steps {
+                script {
+                    def changes = sh(
+                        script: 'git diff --name-only HEAD~1 HEAD || echo "all"',
+                        returnStdout: true
+                    ).trim().split('\n')
+                    
+                    // 실제 소스코드 경로 기반 변경 감지
+                    env.DEPLOY_MAIN = changes.any { 
+                        it.startsWith('AI/SSAFY-PJT2/') ||           // FastAPI 소스코드 변경
+                        it.startsWith('Infra/main-ec2/')            // 메인 EC2 인프라 변경
+                    } ? 'true' : 'false'
+                    
+                    env.DEPLOY_SUPPORT = changes.any { 
+                        it.startsWith('Back-End/SSAFY-PJT2/') ||     // Spring Boot 소스코드 변경
+                        it.startsWith('Infra/support-ec2/')          // Support EC2 인프라 변경
+                    } ? 'true' : 'false'
+                    
+                    env.DEPLOY_EXTENSION = changes.any { 
+                        it.startsWith('Front-End/SSAFY_PJT2/') ||    // 크롬 익스텐션 소스코드 변경
+                        it.startsWith('Infra/main-ec2/')             // 메인 EC2 인프라 변경 시에도 익스텐션 재빌드
+                    } ? 'true' : 'false'
+                    
+                    echo "🔍 변경 감지 결과:"
+                    echo "  • 메인 EC2 배포: ${env.DEPLOY_MAIN}"
+                    echo "  • Support EC2 배포: ${env.DEPLOY_SUPPORT}"
+                    echo "  • 크롬 익스텐션 배포: ${env.DEPLOY_EXTENSION}"
+                }
+            }
+        }
+        
+        stage('Deploy Main EC2 (Local)') {
+            when {
+                anyOf {
+                    environment name: 'DEPLOY_MAIN', value: 'true'
+                    expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 } //사용자가 Jenkins UI에서 직접 "Build Now" 버튼을 눌러 실행한 경우
+                }
+            }
+            steps {
+                script {
+                    echo "🚀 메인 EC2 로컬 배포 시작..."
+                    
+                    withCredentials([
+                        file(credentialsId: 'main-env-file', variable: 'MAIN_ENV')
+                    ]) {
+                        sh '''
+                            # 인프라 설정 파일 복사
+                            cp -r Infra/main-ec2/* ${MAIN_DEPLOY_PATH}/
+                            
+                            # FastAPI 소스코드는 build context로 참조되므로 전체 프로젝트 복사
+                            cp -r AI ${MAIN_DEPLOY_PATH}/
+                            cp -r Infra ${MAIN_DEPLOY_PATH}/
+                            
+                            # 환경변수 파일 설정
+                            cp $MAIN_ENV ${MAIN_DEPLOY_PATH}/.env
+                            
+                            cd ${MAIN_DEPLOY_PATH}
+                            export $(cat .env | xargs)
+                            
+                            # Jenkins 서비스는 유지하고 나머지만 재배포
+                            echo "🔄 FastAPI 서비스 재시작 중..."
+                            docker-compose -f docker-compose.main.yml stop fastapi-ai-service redis nginx
+                            docker-compose -f docker-compose.main.yml rm -f fastapi-ai-service redis nginx
+                            
+                            # 새 이미지 빌드 및 시작
+                            docker-compose -f docker-compose.main.yml build fastapi-ai-service
+                            docker-compose -f docker-compose.main.yml up -d fastapi-ai-service redis nginx
+                            
+                            echo "✅ 메인 EC2 배포 완료"
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Deploy Support EC2 (Remote)') {
+            when {
+                anyOf {
+                    environment name: 'DEPLOY_SUPPORT', value: 'true'
+                    expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 }
+                }
+            }
+            steps {
+                script {
+                    echo "🚀 Support EC2 원격 배포 시작..."
+                    
+                    withCredentials([
+                        file(credentialsId: 'support-env-file', variable: 'SUPPORT_ENV'),
+                        sshUserPrivateKey(credentialsId: 'support-ec2-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')
+                    ]) {
+                        sh '''
+                            # Support EC2에 전체 프로젝트 전송
+                            echo "📦 파일 전송 중..."
+                            scp -i $SSH_KEY -o StrictHostKeyChecking=no -r Infra/support-ec2/* $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
+                            scp -i $SSH_KEY -r Back-End $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
+                            scp -i $SSH_KEY -r Infra $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
+                            scp -i $SSH_KEY $SUPPORT_ENV $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/.env
+                            
+                            # Support EC2에서 원격 배포 실행
+                            echo "🔄 Support EC2에서 서비스 재시작 중..."
+                            ssh -i $SSH_KEY -o StrictHostKeyChecking=no $SSH_USER@$SUPPORT_EC2_IP "
+                                cd $SUPPORT_DEPLOY_PATH
+                                export \$(cat .env | xargs)
+                                
+                                # 기존 서비스 중지
+                                docker-compose -f docker-compose.support.yml down
+                                
+                                # 새 이미지 빌드 및 시작
+                                docker-compose -f docker-compose.support.yml build --no-cache
+                                docker-compose -f docker-compose.support.yml up -d
+                                
+                                echo '✅ Support EC2 배포 완료'
+                            "
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Deploy Chrome Extension') {
+            when {
+                anyOf {
+                    environment name: 'DEPLOY_EXTENSION', value: 'true'
+                    expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 }
+                }
+            }
+            steps {
+                script {
+                    echo "🚀 크롬 익스텐션 빌드 및 배포 시작..."
+                    
+                    withCredentials([
+                        file(credentialsId: 'main-env-file', variable: 'MAIN_ENV')
+                    ]) {
+                        sh '''
+                            # Front-End 소스코드 복사
+                            cp -r Front-End ${MAIN_DEPLOY_PATH}/
+                            
+                            cd ${MAIN_DEPLOY_PATH}
+                            export $(cat .env | xargs)
+                            
+                            # 기존 익스텐션 빌더 컨테이너 정리
+                            echo "🔄 기존 익스텐션 빌더 정리 중..."
+                            docker-compose -f docker-compose.main.yml stop extension-builder || true
+                            docker-compose -f docker-compose.main.yml rm -f extension-builder || true
+                            
+                            # 새 익스텐션 빌드 및 ZIP 생성
+                            echo "📦 크롬 익스텐션 빌드 중..."
+                            docker-compose -f docker-compose.main.yml build extension-builder
+                            docker-compose -f docker-compose.main.yml up --no-deps extension-builder
+                            
+                            # 빌드된 ZIP 파일을 nginx에서 서빙할 수 있도록 복사
+                            echo "📋 익스텐션 다운로드 파일 준비 중..."
+                            docker cp main-extension-builder:/var/www/html/downloads ./extension-downloads || true
+                            
+                            # Nginx 재시작하여 새 파일 반영
+                            docker-compose -f docker-compose.main.yml restart nginx
+                            
+                            echo "✅ 크롬 익스텐션 배포 완료"
+                            echo "📥 다운로드 URL: http://$(curl -s ifconfig.me)/extension/"
+                        '''
+                    }
+                }
+            }
+        }
+        
+        stage('Health Check') {
+            steps {
+                script {
+                    echo "🏥 헬스체크 수행 중..."
+                    
+                    // 메인 EC2 헬스체크
+                    sh '''
+                        if [ "${DEPLOY_MAIN}" = "true" ]; then
+                            echo "🔍 메인 EC2 FastAPI 상태 확인..."
+                            sleep 45
+                            
+                            # FastAPI 헬스체크
+                            for i in {1..10}; do
+                                if curl -f http://localhost:8000/health > /dev/null 2>&1; then
+                                    echo "✅ 메인 EC2 FastAPI 정상 동작"
+                                    break
+                                fi
+                                echo "⏳ FastAPI 시작 대기 중... ($i/10)"
+                                sleep 10
+                            done
+                        fi
+                    '''
+                    
+                    // Support EC2 헬스체크
+                    withCredentials([
+                        sshUserPrivateKey(credentialsId: 'support-ec2-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')
+                    ]) {
+                        sh '''
+                            if [ "${DEPLOY_SUPPORT}" = "true" ]; then
+                                echo "🔍 Support EC2 서비스 상태 확인..."
+                                sleep 60
+                                
+                                ssh -i $SSH_KEY -o StrictHostKeyChecking=no $SSH_USER@$SUPPORT_EC2_IP "
+                                    # Spring Boot 헬스체크
+                                    for i in {1..15}; do
+                                        if curl -f http://localhost:8081/actuator/health > /dev/null 2>&1; then
+                                            echo '✅ Spring Boot 정상 동작'
+                                            break
+                                        fi
+                                        echo '⏳ Spring Boot 시작 대기 중...' \$i'/15'
+                                        sleep 10
+                                    done
+                                    
+                                    # MLflow 헬스체크
+                                    if curl -f http://localhost:5000 > /dev/null 2>&1; then
+                                        echo '✅ MLflow 정상 동작'
+                                    else
+                                        echo '⚠️ MLflow 상태 확인 필요'
+                                    fi
+                                "
+                            fi
+                        '''
+                    }
+                }
+            }
+        }
+    }
+    
+    post {
+        success {
+            echo '🎉 모든 배포가 성공적으로 완료되었습니다!'
+            script {
+                // 성공 시 상태 확인
+                sh '''
+                    echo "📊 최종 서비스 상태:"
+                    docker ps --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"
+                '''
+            }
+        }
+        
+        failure {
+            echo '❌ 배포 실패! 로그를 확인하세요.'
+            script {
+                // 실패 시 로그 수집
+                sh '''
+                    echo "💥 메인 EC2 로그:"
+                    docker-compose -f ${MAIN_DEPLOY_PATH}/docker-compose.main.yml logs --tail=50 || true
+                '''
+                
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'support-ec2-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')
+                ]) {
+                    sh '''
+                        echo "💥 Support EC2 로그:"
+                        ssh -i $SSH_KEY $SSH_USER@$SUPPORT_EC2_IP "
+                            cd $SUPPORT_DEPLOY_PATH
+                            docker-compose -f docker-compose.support.yml logs --tail=50 || true
+                        " || true
+                    '''
+                }
+            }
+        }
+        
+        always {
+            // 정리 작업
+            sh '''
+                # 환경변수 파일 보안 삭제
+                rm -f ${MAIN_DEPLOY_PATH}/.env || true
+                
+                # 미사용 Docker 이미지 정리 (디스크 공간 확보)
+                docker image prune -f || true
+            '''
+        }
+    }
+}
