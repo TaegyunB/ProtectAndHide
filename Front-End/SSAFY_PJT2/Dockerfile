@@ -3,10 +3,10 @@
 # =============================================================================
 
 # Node.js 20 Alpine 이미지 사용 (Vite 요구사항 충족)
-FROM node:20-alpine AS builder
+FROM node:20.18-alpine AS builder
 
-# 캐시 무효화를 위한 더미 라인 (2025-09-17)
-RUN echo "Cache bust: $(date)"
+# 캐시 무효화를 위한 더미 라인 (build-20250917-2154)
+RUN echo "Force cache invalidation: build-20250917-2154"
 
 # 빌드 작업 디렉토리 설정
 WORKDIR /app
