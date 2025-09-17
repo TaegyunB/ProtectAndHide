@@ -85,7 +85,23 @@ pipeline {
                         file(credentialsId: 'main-env-file', variable: 'MAIN_ENV')
                     ]) {
                         sh '''
-                            # 파일 복사
+                            # === 강화된 디렉토리 생성 ===
+                            echo "📁 필수 디렉토리 강제 생성 중..."
+                            mkdir -p ${MAIN_DEPLOY_PATH}/{models,logs/{fastapi,nginx},extension-downloads,data}
+                            chmod -R 755 ${MAIN_DEPLOY_PATH}
+                            
+                            # 디렉토리 존재 확인
+                            echo "📋 디렉토리 확인:"
+                            ls -la ${MAIN_DEPLOY_PATH}/
+                            
+                            # models 디렉토리 강제 생성
+                            if [ ! -d "${MAIN_DEPLOY_PATH}/models" ]; then
+                                echo "⚠️ models 디렉토리 없음 - 강제 생성"
+                                mkdir -p ${MAIN_DEPLOY_PATH}/models
+                                chmod 755 ${MAIN_DEPLOY_PATH}/models
+                            fi
+                            
+                            # === 파일 복사 ===
                             cp Infra/main-ec2/docker-compose.main.yml ${MAIN_DEPLOY_PATH}/
                             cp -r Infra/main-ec2/nginx ${MAIN_DEPLOY_PATH}/
                             cp -r AI ${MAIN_DEPLOY_PATH}/
@@ -95,13 +111,17 @@ pipeline {
                             cd ${MAIN_DEPLOY_PATH}
                             export $(cat .env | xargs)
                             
-                            # 기본 모델 설정
-                            if [ ! -f "models/latest" ]; then
-                                echo "📥 기본 모델 설정 중..."
-                                touch models/latest
+                            # === 안전한 모델 파일 생성 ===
+                            echo "📥 기본 모델 설정 중..."
+                            if [ -d "models" ]; then
+                                echo "기본 모델 파일" > models/latest
+                                echo "✅ models/latest 파일 생성 완료"
+                            else
+                                echo "❌ models 디렉토리 생성 실패!"
+                                exit 1
                             fi
                             
-                            # Jenkins 제외하고 서비스 재시작
+                            # === Docker 서비스 재시작 ===
                             echo "🔄 메인 서비스 재시작 중..."
                             docker-compose -f docker-compose.main.yml down || true
                             docker-compose -f docker-compose.main.yml up -d --build
@@ -112,6 +132,7 @@ pipeline {
                 }
             }
         }
+
         
         stage('Deploy Support EC2 (Remote)') {
             when {
@@ -129,14 +150,40 @@ pipeline {
                         sshUserPrivateKey(credentialsId: 'support-ec2-ssh', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER')
                     ]) {
                         sh '''
-                            # Support EC2에 전체 프로젝트 전송 (완전한 SSH 옵션)
+                            # === 사전 확인 ===
+                            echo "📋 배포 파일 존재 확인..."
+                            ls -la Infra/support-ec2/
+                            
+                            # === Support EC2 디렉토리 준비 ===
+                            echo "📁 Support EC2 디렉토리 준비 중..."
+                            ssh -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 $SSH_USER@$SUPPORT_EC2_IP "
+                                mkdir -p $SUPPORT_DEPLOY_PATH/{logs,data}
+                                chmod -R 755 $SUPPORT_DEPLOY_PATH
+                                echo 'Support EC2 디렉토리 준비 완료'
+                            "
+                            
+                            # === 파일 전송 ===
                             echo "📦 파일 전송 중..."
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -r Infra/support-ec2/* $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -r Back-End $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -r Infra $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 $SUPPORT_ENV $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/.env
                             
-                            # Support EC2에서 원격 배포 실행 (완전한 SSH 옵션)
+                            # === 파일 전송 확인 ===
+                            echo "📋 전송된 파일 확인..."
+                            ssh -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 $SSH_USER@$SUPPORT_EC2_IP "
+                                cd $SUPPORT_DEPLOY_PATH
+                                echo 'Support EC2 파일 목록:'
+                                ls -la
+                                
+                                if [ ! -f docker-compose.support.yml ]; then
+                                    echo '❌ docker-compose.support.yml 파일이 없습니다!'
+                                    exit 1
+                                fi
+                                echo '✅ docker-compose.support.yml 파일 확인됨'
+                            "
+                            
+                            # === Docker 배포 실행 ===
                             echo "🔄 Support EC2에서 서비스 재시작 중..."
                             ssh -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 $SSH_USER@$SUPPORT_EC2_IP "
                                 cd $SUPPORT_DEPLOY_PATH
@@ -156,6 +203,7 @@ pipeline {
                 }
             }
         }
+
         
         stage('Deploy Chrome Extension') {
             when {
