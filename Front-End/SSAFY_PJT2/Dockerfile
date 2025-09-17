@@ -2,8 +2,8 @@
 # 크롬 익스텐션 빌드용 Dockerfile - Node.js 기반 React/TypeScript
 # =============================================================================
 
-# Node.js 18 Alpine 이미지 사용 (가볍고 안정적)
-FROM node:18-alpine AS builder
+# Node.js 20 Alpine 이미지 사용 (Vite 요구사항 충족)
+FROM node:20-alpine AS builder
 
 # 빌드 작업 디렉토리 설정
 WORKDIR /app
