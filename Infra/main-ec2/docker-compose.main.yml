@@ -2,21 +2,9 @@
 version: '3.8'
 
 services:
-  jenkins:
-    image: jenkins/jenkins:lts
-    container_name: main-jenkins
-    ports:
-      - "9090:8080"
-      - "50000:50000"
-    volumes:
-      - /home/ubuntu/cicd/jenkins-data:/var/jenkins_home
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /home/ubuntu/ssh-keys:/var/jenkins_home/.ssh:ro
-      - /home/ubuntu/app:/var/jenkins_home/workspace
-    #user: root
-    networks:
-      - main-network
-    restart: unless-stopped
+  # =====================================================================
+  # Jenkins 서비스 제거 (jenkins-standalone.sh 으로 사전 별도 실행 필요)
+  # =====================================================================
 
   fastapi-ai-service:
     build:
