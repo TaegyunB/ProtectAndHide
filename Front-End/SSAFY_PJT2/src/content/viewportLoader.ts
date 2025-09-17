@@ -94,7 +94,7 @@ function watchImage(img: HTMLImageElement) {
   if (isProfileContext(img)) return; 
   img.setAttribute(ATTR, "1");
 
-  const showOverlay = () => addOverlay(img);
+
   const hideOverlay = () => removeOverlay(img);
 
   // 이미 로드되어 있으면 스킵
@@ -113,7 +113,6 @@ function watchVideo(video: HTMLVideoElement) {
   if (video.getAttribute(ATTR)) return;
   video.setAttribute(ATTR, "1");
 
-  const showOverlay = () => addOverlay(video);
   const hideOverlay = () => removeOverlay(video);
 
   if (isVideoLoaded(video)) return;
