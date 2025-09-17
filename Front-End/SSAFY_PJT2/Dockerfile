@@ -30,34 +30,23 @@ RUN npm run build
 # Stage 2: 익스텐션 패키징 및 배포 준비
 # =============================================================================
 
-# Nginx Alpine 이미지 사용 (정적 파일 서빙 + 다운로드 서버)
-FROM nginx:alpine
+# Alpine 이미지 사용 (빌드 전용)
+FROM alpine:latest
 
-# 빌드된 익스텐션 파일들을 nginx 웹 디렉토리로 복사
+# 빌드된 익스텐션 파일들을 최종 위치로 복사
 COPY --from=builder /app/dist /var/www/html/extension
-
-# 익스텐션 매니페스트 파일 검증 및 권한 설정
-# 빌드 결과물 확인용
-RUN chmod -R 755 /var/www/html/extension && \
-    ls -la /var/www/html/extension/
-
-# 기본 nginx 설정으로 인라인 설정 생성
-RUN echo 'events{worker_connections 1024;}http{include /etc/nginx/mime.types;default_type application/octet-stream;server{listen 80;location /{root /var/www/html;try_files $uri $uri/ =404;}}}' > /etc/nginx/nginx.conf
 
 # 익스텐션 ZIP 파일 생성 스크립트 복사
 COPY create-extension-zip.sh /usr/local/bin/
 
-# 스크립트 실행 권한 부여 및 ZIP 패키지 생성
-RUN chmod +x /usr/local/bin/create-extension-zip.sh && \
+# 필요한 디렉토리 생성 및 ZIP 패키지 생성
+RUN mkdir -p /var/www/html/downloads && \
     apk add --no-cache zip && \
-    /usr/local/bin/create-extension-zip.sh
+    chmod +x /usr/local/bin/create-extension-zip.sh && \
+    /usr/local/bin/create-extension-zip.sh && \
+    ls -la /var/www/html/downloads/ && \
+    echo "ZIP files created successfully"
 
-# HTTP 포트 노출 (개발자가 익스텐션 다운로드할 수 있도록)
-EXPOSE 80
-
-# 환경변수 설정
-ENV NGINX_HOST=0.0.0.0 \
-    NGINX_PORT=80
 
 # 빌드 완료 후 종료 (빌드 전용 컨테이너)
 CMD ["echo", "Extension build completed successfully"]
