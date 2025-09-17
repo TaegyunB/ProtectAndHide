@@ -102,10 +102,10 @@ pipeline {
                             fi
                             
                             # === 파일 복사 (git 구조와 동일하게) ===
-                            # 메인 EC2에 필요한 폴더들만 선택적으로 복사
-                            cp -r AI ${MAIN_DEPLOY_PATH}/                    # AI 서비스용
-                            cp -r Front-End ${MAIN_DEPLOY_PATH}/             # 익스텐션 빌드용
-                            cp -r Infra ${MAIN_DEPLOY_PATH}/                 # 인프라 설정용
+                            # 메인 EC2에 필요한 폴더들을 내부 파일까지 완전히 복사
+                            cp -r AI/ ${MAIN_DEPLOY_PATH}/AI/                # AI 서비스용 (내부 파일 포함)
+                            cp -r Front-End/ ${MAIN_DEPLOY_PATH}/Front-End/  # 익스텐션 빌드용 (내부 파일 포함)
+                            cp -r Infra/ ${MAIN_DEPLOY_PATH}/Infra/          # 인프라 설정용 (내부 파일 포함)
                             cp $MAIN_ENV ${MAIN_DEPLOY_PATH}/.env
                             
                             cd ${MAIN_DEPLOY_PATH}
