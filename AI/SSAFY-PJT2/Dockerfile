@@ -37,10 +37,11 @@ RUN mkdir -p /app/logs
 EXPOSE 8000
 
 # 환경변수 기본값 설정
+# Python 출력 버퍼링 비활성화 (로그 실시간 출력)
 ENV AI_MODEL_PATH=/app/models \
     LOG_LEVEL=INFO \
     PYTHONPATH=/app \
-    PYTHONUNBUFFERED=1    # Python 출력 버퍼링 비활성화 (로그 실시간 출력)
+    PYTHONUNBUFFERED=1
 
 # 컨테이너 헬스체크 설정 (30초마다 /health 엔드포인트 확인)
 HEALTHCHECK --interval=30s \
