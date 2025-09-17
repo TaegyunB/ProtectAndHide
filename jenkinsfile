@@ -101,11 +101,11 @@ pipeline {
                                 chmod 755 ${MAIN_DEPLOY_PATH}/models
                             fi
                             
-                            # === 파일 복사 ===
-                            cp Infra/main-ec2/docker-compose.main.yml ${MAIN_DEPLOY_PATH}/
-                            cp -r Infra/main-ec2/nginx ${MAIN_DEPLOY_PATH}/
-                            cp -r AI ${MAIN_DEPLOY_PATH}/
-                            cp -r Infra ${MAIN_DEPLOY_PATH}/
+                            # === 파일 복사 (git 구조와 동일하게) ===
+                            # 메인 EC2에 필요한 폴더들만 선택적으로 복사
+                            cp -r AI ${MAIN_DEPLOY_PATH}/                    # AI 서비스용
+                            cp -r Front-End ${MAIN_DEPLOY_PATH}/             # 익스텐션 빌드용
+                            cp -r Infra ${MAIN_DEPLOY_PATH}/                 # 인프라 설정용
                             cp $MAIN_ENV ${MAIN_DEPLOY_PATH}/.env
                             
                             cd ${MAIN_DEPLOY_PATH}
@@ -123,8 +123,8 @@ pipeline {
                             
                             # === Docker 서비스 재시작 ===
                             echo "🔄 메인 서비스 재시작 중..."
-                            docker-compose -f docker-compose.main.yml down || true
-                            docker-compose -f docker-compose.main.yml up -d --build
+                            docker-compose -f Infra/main-ec2/docker-compose.main.yml down || true
+                            docker-compose -f Infra/main-ec2/docker-compose.main.yml up -d --build
                             
                             echo "✅ 메인 EC2 배포 완료"
                         '''
@@ -162,9 +162,9 @@ pipeline {
                                 echo 'Support EC2 디렉토리 준비 완료'
                             "
                             
-                            # === 파일 전송 ===
+                            # === 파일 전송 (git 구조와 동일하게) ===
                             echo "📦 파일 전송 중..."
-                            scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -r Infra/support-ec2/* $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
+                            # Support EC2에 필요한 폴더들만 선택적으로 전송
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -r Back-End $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -r Infra $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/
                             scp -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 $SUPPORT_ENV $SSH_USER@$SUPPORT_EC2_IP:$SUPPORT_DEPLOY_PATH/.env
@@ -176,7 +176,7 @@ pipeline {
                                 echo 'Support EC2 파일 목록:'
                                 ls -la
                                 
-                                if [ ! -f docker-compose.support.yml ]; then
+                                if [ ! -f Infra/support-ec2/docker-compose.support.yml ]; then
                                     echo '❌ docker-compose.support.yml 파일이 없습니다!'
                                     exit 1
                                 fi
@@ -190,11 +190,11 @@ pipeline {
                                 export \$(cat .env | xargs)
                                 
                                 # 기존 서비스 중지
-                                docker-compose -f docker-compose.support.yml down || true
-                                
+                                docker-compose -f Infra/support-ec2/docker-compose.support.yml down || true
+
                                 # 새 이미지 빌드 및 시작
-                                docker-compose -f docker-compose.support.yml build --no-cache
-                                docker-compose -f docker-compose.support.yml up -d
+                                docker-compose -f Infra/support-ec2/docker-compose.support.yml build --no-cache
+                                docker-compose -f Infra/support-ec2/docker-compose.support.yml up -d
                                 
                                 echo '✅ Support EC2 배포 완료'
                             "
@@ -217,21 +217,18 @@ pipeline {
                     echo "🚀 크롬 익스텐션 빌드 및 배포 시작..."
                     
                     sh '''
-                        # Front-End 소스 복사
-                        cp -r Front-End ${MAIN_DEPLOY_PATH}/
-                        
                         cd ${MAIN_DEPLOY_PATH}
-                        
+
                         # 익스텐션 빌드 (profile 사용)
                         echo "📦 크롬 익스텐션 빌드 중..."
-                        docker-compose -f docker-compose.main.yml --profile extension up --build extension-builder
-                        
+                        docker-compose -f Infra/main-ec2/docker-compose.main.yml --profile extension up --build extension-builder
+
                         # 빌드 완료 후 컨테이너 정리
-                        docker-compose -f docker-compose.main.yml --profile extension down extension-builder
-                        
+                        docker-compose -f Infra/main-ec2/docker-compose.main.yml --profile extension down extension-builder
+
                         # 다운로드 파일 확인
                         ls -la ${MAIN_DEPLOY_PATH}/extension-downloads/
-                        
+
                         echo "✅ 크롬 익스텐션 배포 완료"
                         echo "📥 다운로드: http://$(curl -s ifconfig.me)/downloads/"
                     '''
@@ -314,7 +311,7 @@ pipeline {
                 // 실패 시 로그 수집
                 sh '''
                     echo "💥 메인 EC2 로그:"
-                    docker-compose -f ${MAIN_DEPLOY_PATH}/docker-compose.main.yml logs --tail=50 || true
+                    docker-compose -f ${MAIN_DEPLOY_PATH}/Infra/main-ec2/docker-compose.main.yml logs --tail=50 || true
                 '''
                 
                 withCredentials([
@@ -325,7 +322,7 @@ pipeline {
                         # 완전한 SSH 옵션 추가 (이 부분이 누락되어 있었음)
                         ssh -i $SSH_KEY -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 $SSH_USER@$SUPPORT_EC2_IP "
                             cd $SUPPORT_DEPLOY_PATH
-                            docker-compose -f docker-compose.support.yml logs --tail=50 || true
+                            docker-compose -f Infra/support-ec2/docker-compose.support.yml logs --tail=50 || true
                         " || true
                     '''
                 }
