@@ -21,8 +21,7 @@
     text-align: center;
   }
   body.is-popup #root {
-    width: auto;
-    height: auto;
+    @apply w-auto h-auto;
   }
   body.is-popup h1 {
     margin: 0;
