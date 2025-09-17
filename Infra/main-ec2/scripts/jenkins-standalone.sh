@@ -40,7 +40,7 @@ docker run -d \
   jenkins/jenkins:lts
 
 # Docker CLI 및 Compose 설치 대기
-echo "⏳ Jenkins 컨테이너 시작 대기 중..."
+echo "⏳ Jenkins 컨테이너 시작 대기 중...(30초 걸립니다)"
 sleep 30
 
 # Docker CLI 설치
