@@ -1,5 +1,7 @@
 """
 다중 라벨 텍스트 분류 모델 훈련 및 추론
+Author: AI Text Classification System
+Python 3.8+ required
 """
 
 import os
@@ -17,8 +19,10 @@ import torch
 import pandas as pd
 import numpy as np
 from sklearn.model_selection import train_test_split
-from sklearn.metrics import (classification_report, multilabel_confusion_matrix, f1_score, accuracy_score, hamming_loss)
-from transformers import (AutoTokenizer, AutoModelForSequenceClassification, TrainingArguments, Trainer)
+from sklearn.metrics import (classification_report, multilabel_confusion_matrix, 
+                            f1_score, accuracy_score, hamming_loss)
+from transformers import (AutoTokenizer, AutoModelForSequenceClassification, 
+                         TrainingArguments, Trainer)
 from torch.utils.data import Dataset
 import torch.nn as nn
 
@@ -119,6 +123,37 @@ def predict_multi_label(text, model, tokenizer, device, label_columns, threshold
         'predictions': results,
         'predicted_labels': [label for label, info in results.items() if info['predicted']]
     }
+
+def batch_predict_multi_label(texts, model, tokenizer, device, label_columns, threshold=0.5):
+    """배치 멀티라벨 예측 (상세 로그 포함)"""
+    
+    results = []
+    print(f"총 {len(texts)}개 텍스트 예측 시작...")
+    print("=" * 80)
+    
+    for i, text in enumerate(texts):
+        result = predict_multi_label(text, model, tokenizer, device, label_columns, threshold)
+        results.append(result)
+        
+        print(f"[{i+1:2d}] {text[:50]}{'...' if len(text) > 50 else ''}")
+        pred_labels = result['predicted_labels']
+        if pred_labels:
+            print(f"     예측: {', '.join(pred_labels)}")
+            for label in pred_labels:
+                prob = result['predictions'][label]['probability']
+                print(f"       - {label}: {prob:.3f}")
+        else:
+            print(f"     예측: CLEAN (모든 라벨 해당 없음)")
+        
+        # 모든 라벨의 확률 표시 (낮은 것도)
+        print(f"     전체 확률:")
+        for label in label_columns:
+            prob = result['predictions'][label]['probability']
+            status = "✓" if result['predictions'][label]['predicted'] else " "
+            print(f"       {status} {label}: {prob:.3f}")
+        print("-" * 80)
+    
+    return results
 
 def load_and_prepare_data(csv_path, label_columns):
     """데이터 로딩 및 전처리"""
@@ -266,33 +301,27 @@ def evaluate_model(trainer, y_test, label_columns):
 def test_predictions(model, tokenizer, device, label_columns):
     """예측 테스트"""
     
+    # 기본 테스트 텍스트들
     test_texts = [
-        "안녕하세요 좋은 하루 되세요",
-        "이 바보야 죽어버려",
-        "섹시한 광고 보세요",
-        "할인 행사 진행 중입니다",
-        "너를 때려주고 싶다",
-        "정치인들이 문제다"
+        "이곳에 테스트 할 텍스트를",
+        "배열의 형식으로",
+        "넣어주세요"
     ]
     
     print("\n🔍 예측 테스트:")
-    print("=" * 60)
+    print("=" * 80)
     
-    for text in test_texts:
-        result = predict_multi_label(text, model, tokenizer, device, label_columns)
-        print(f"텍스트: {text}")
-        print(f"예측: {result['predicted_labels'] if result['predicted_labels'] else ['CLEAN']}")
-        
-        # 확률 표시
-        high_prob_labels = [(label, info['probability']) 
-                           for label, info in result['predictions'].items() 
-                           if info['probability'] > 0.3]
-        if high_prob_labels:
-            prob_str = ", ".join([f"{label}({prob:.2f})" for label, prob in high_prob_labels])
-            print(f"확률: {prob_str}")
-        print("-" * 60)
+    # batch_predict_multi_label 사용
+    start_time = time.time() * 1000
+    results = batch_predict_multi_label(test_texts, model, tokenizer, device, label_columns)
+    end_time = time.time() * 1000 - start_time
+    
+    print(f"✅ 배치 예측 완료! 총 소요 시간: {end_time:.2f}ms")
+    print(f"평균 예측 시간: {end_time/len(test_texts):.2f}ms/텍스트")
+    
+    return results
 
-def main(csv_path='merged_multilabel_data.csv', model_name="klue/bert-base"):
+def main(csv_path='../dataset/merged_multilabel_data.csv', model_name="klue/bert-base"):
     """메인 실행 함수"""
     
     print("=" * 70)
