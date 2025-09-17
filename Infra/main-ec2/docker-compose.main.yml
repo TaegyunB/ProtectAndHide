@@ -8,8 +8,8 @@ services:
 
   fastapi-ai-service:
     build:
-      context: ../../                       # 프로젝트 루트 경로
-      dockerfile: AI/SSAFY-PJT2/Dockerfile  # AI/SSAFY-PJT2/Dockerfile 사용
+      context: ../../AI/SSAFY-PJT2         # AI 서비스 경로 (git 구조와 동일)
+      dockerfile: Dockerfile                # AI/SSAFY-PJT2/Dockerfile 사용
     container_name: main-fastapi
     ports:
       - "127.0.0.1:8000:8000"
@@ -45,8 +45,8 @@ services:
 
   extension-builder:
     build:
-      context: ../../                        # 프로젝트 루트 경로
-      dockerfile: Front-End/SSAFY_PJT2/Dockerfile  # Front-End/SSAFY_PJT2/Dockerfile 사용
+      context: ../../Front-End/SSAFY_PJT2    # Front-End 서비스 경로 (git 구조와 동일)
+      dockerfile: Dockerfile                  # Front-End/SSAFY_PJT2/Dockerfile 사용
     container_name: main-extension-builder
     volumes:
       - extension-downloads:/var/www/html/downloads
