@@ -516,7 +516,7 @@ function applyVisibility(s?: Settings) {
   }
 }
 
-async function init() {
+async function _init() {
   if (window.top !== window) return;
   if (document.getElementById(SHADOW_HOST_ID)) {
     inited = true;
@@ -535,4 +535,15 @@ async function init() {
   });
 }
 
-init();
+/** 외부에서 호출하는 엔트리 */
+export async function initIconMenu() {
+  if (inited || document.getElementById(SHADOW_HOST_ID)) return;
+  await _init();
+}
+
+/** (선택) 정리용: 아이콘/이벤트 해제 */
+export function disposeIconMenu() {
+  removeGlobalHandlers?.();
+  removeGlobalHandlers = null;
+  removeRoot();
+}
