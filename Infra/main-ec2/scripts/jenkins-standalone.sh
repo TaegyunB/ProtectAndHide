@@ -1,19 +1,18 @@
 #!/bin/bash
 # =============================================================================
-# Jenkins 독립 실행 스크립트 (재실행용)
+# Jenkins 독립 실행 스크립트 (재실행용, Bash-quote 안전 버전)
 # =============================================================================
 
 set -e
 
 echo "🔧 Jenkins 컨테이너 설정 중..."
 
-# 네트워크 이름 설정 (docker-compose와 일치)
 NETWORK_NAME="s13p21a207_main-network"
 
 # Docker 네트워크 존재 확인 및 생성
-if ! docker network ls | grep -q $NETWORK_NAME; then
+if ! docker network ls | grep -q "$NETWORK_NAME"; then
     echo "📡 네트워크 생성: $NETWORK_NAME"
-    docker network create $NETWORK_NAME
+    docker network create "$NETWORK_NAME"
 fi
 
 # 기존 Jenkins 컨테이너 정리
@@ -28,7 +27,7 @@ sudo chown -R 1000:1000 /home/ubuntu/cicd/jenkins-data 2>/dev/null || true
 echo "🚀 Jenkins 컨테이너 실행 중..."
 docker run -d \
   --name main-jenkins \
-  --network $NETWORK_NAME \
+  --network "$NETWORK_NAME" \
   -p 9090:8080 \
   -p 50000:50000 \
   -e TZ=Asia/Seoul \
@@ -42,50 +41,47 @@ docker run -d \
   --restart unless-stopped \
   jenkins/jenkins:lts
 
-# Jenkins 컨테이너 시작 대기
+# 컨테이너 시작 대기
 echo "⏳ Jenkins 컨테이너 시작 대기 중...(30초)"
 sleep 30
 
 # Jenkins 컨테이너 내부에 필수 도구 설치
 echo "🔧 Jenkins 컨테이너 내부 도구 설치 중..."
-docker exec -u root main-jenkins bash -c '
-  # 패키지 업데이트
-  apt-get update -qq
+docker exec -u root main-jenkins bash -c "
+  set -e
 
-  # 필수 패키지 설치
+  echo '📦 패키지 업데이트 및 필수 도구 설치'
+  apt-get update -qq
   apt-get install -y -qq curl wget git
 
-  # Docker CLI 설치
+  echo '🐳 Docker CLI 설치'
   curl -fsSL https://get.docker.com -o get-docker.sh
   sh get-docker.sh
   rm get-docker.sh
 
-  # Docker Compose 최신 버전 설치
-  DOCKER_COMPOSE_VERSION=$(curl -s https://api.github.com/repos/docker/compose/releases/latest | grep "tag_name" | cut -d'"'"'"' -f4)
-  curl -L "https://github.com/docker/compose/releases/download/${DOCKER_COMPOSE_VERSION}/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+  echo '🛠 Docker Compose 설치'
+  DOCKER_COMPOSE_VERSION=\$(curl -s https://api.github.com/repos/docker/compose/releases/latest | grep 'tag_name' | cut -d'\"' -f4)
+  curl -L \"https://github.com/docker/compose/releases/download/\$DOCKER_COMPOSE_VERSION/docker-compose-\$(uname -s)-\$(uname -m)\" -o /usr/local/bin/docker-compose
   chmod +x /usr/local/bin/docker-compose
 
-  # Jenkins 사용자를 docker 그룹에 추가
+  echo '👤 Jenkins 사용자 docker 그룹에 추가'
   usermod -aG docker jenkins
 
-  # GitHub CLI 설치 (선택사항)
+  echo '🐙 GitHub CLI 설치 (선택사항)'
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
   chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+  echo 'deb [arch=\$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' | tee /etc/apt/sources.list.d/github-cli.list > /dev/null
   apt-get update -qq
   apt-get install -y -qq gh
 
-  # 설치 확인
-  echo "✅ 설치된 도구 버전:"
+  echo '✅ 설치된 도구 버전 확인'
   docker --version
   docker-compose --version
   git --version
   gh --version
+"
 
-  echo "✅ Docker CLI 및 필수 도구 설치 완료"
-'
-
-# Jenkins 초기 패스워드 확인 대기
+# Jenkins 초기 패스워드 대기
 echo "🔑 Jenkins 초기 설정 준비 중..."
 sleep 10
 
@@ -107,7 +103,7 @@ if docker ps | grep -q main-jenkins; then
     echo "  초기 패스워드: docker exec main-jenkins cat /var/jenkins_home/secrets/initialAdminPassword"
     echo ""
     echo "🔧 Jenkins 설정 가이드:"
-    echo "1. 위의 URL로 접속"
+    echo "1. 위 URL 접속"
     echo "2. 초기 패스워드 입력"
     echo "3. 'Install suggested plugins' 선택"
     echo "4. 관리자 계정 생성"
