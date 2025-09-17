@@ -59,12 +59,5 @@ EXPOSE 80
 ENV NGINX_HOST=0.0.0.0 \
     NGINX_PORT=80
 
-# 헬스체크 설정 (익스텐션 다운로드 페이지 접근 확인)
-HEALTHCHECK --interval=30s \
-            --timeout=5s \
-            --start-period=10s \
-            --retries=3 \
-            CMD curl -f http://localhost/ || exit 1
-
-# Nginx 실행 (포그라운드 모드)
-CMD ["nginx", "-g", "daemon off;"]
+# 빌드 완료 후 종료 (빌드 전용 컨테이너)
+CMD ["echo", "Extension build completed successfully"]
