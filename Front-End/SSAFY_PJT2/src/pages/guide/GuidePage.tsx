@@ -155,7 +155,7 @@ const GuidePage: React.FC = () => {
               <li className="flex items-start">
                 <span className="w-1.5 h-1.5 bg-my-black rounded-full mt-2 mr-3 flex-shrink-0"></span>
                 <span>
-                  욕설 및 비난, 정치, 광고 및 붓, 성적인 컨텐츠와 같은 테고리별
+                  욕설 및 비난, 정치, 광고 및 봇, 성적인 컨텐츠와 같은 테고리별
                   필터링이 가능합니다.
                 </span>
               </li>
