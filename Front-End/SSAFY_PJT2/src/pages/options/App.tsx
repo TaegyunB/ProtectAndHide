@@ -21,9 +21,9 @@ const OptionsApp: React.FC = () => {
   };
 
   return (
-    <div className="flex h-screen">
+    <div className="h-screen">
       <SideBar selectedMenu={selectedMenu} onMenuClick={setSelectedMenu} />
-      <div className="flex-1 p-14">{renderPage()}</div>
+      <div className="ml-80 h-screen overflow-y-auto p-12">{renderPage()}</div>
     </div>
   );
 };
