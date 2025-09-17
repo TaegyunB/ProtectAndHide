@@ -38,8 +38,8 @@ COPY --from=builder /app/dist /var/www/html/extension
 RUN chmod -R 755 /var/www/html/extension && \
     ls -la /var/www/html/extension/
 
-# Nginx 설정을 익스텐션 다운로드용으로 커스터마이징
-COPY nginx.conf /etc/nginx/nginx.conf
+# 기본 nginx 설정으로 인라인 설정 생성
+RUN echo 'events{worker_connections 1024;}http{include /etc/nginx/mime.types;default_type application/octet-stream;server{listen 80;location /{root /var/www/html;try_files $uri $uri/ =404;}}}' > /etc/nginx/nginx.conf
 
 # 익스텐션 ZIP 파일 생성 스크립트 복사
 COPY create-extension-zip.sh /usr/local/bin/
