@@ -22,10 +22,13 @@ RUN gradle --no-daemon bootJar -x test
 FROM eclipse-temurin:21-jre-alpine
 
 # 한국 시간대 설정을 위한 패키지 설치
+# 시스템 시간을 한국 표준시로 설정
+# 시간대 파일 생성
+# 설치 후 패키지 삭제로 이미지 최적화
 RUN apk add --no-cache tzdata curl && \
-    cp /usr/share/zoneinfo/Asia/Seoul /etc/localtime && \  # 시스템 시간을 한국 표준시로 설정
-    echo "Asia/Seoul" > /etc/timezone && \                # 시간대 파일 생성
-    apk del tzdata                                         # 설치 후 패키지 삭제로 이미지 최적화
+    cp /usr/share/zoneinfo/Asia/Seoul /etc/localtime && \
+    echo "Asia/Seoul" > /etc/timezone && \
+    apk del tzdata
 
 # 보안을 위한 전용 사용자 생성 (root 권한으로 실행 방지)
 RUN addgroup -S spring && adduser -S spring -G spring
