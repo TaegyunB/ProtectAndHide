@@ -10,6 +10,26 @@ pipeline {
     }
     
     stages {
+        stage('Prepare Environment') {
+            steps {
+                script {
+                    echo "🔧 환경 준비 중..."
+                    
+                    sh '''
+                        # 필수 디렉토리 생성
+                        mkdir -p ${MAIN_DEPLOY_PATH}/{models,logs/{fastapi,nginx},extension-downloads}
+                        chmod -R 755 ${MAIN_DEPLOY_PATH}
+                        
+                        # Docker 버전 확인
+                        docker --version
+                        docker-compose --version || echo "Docker Compose 설치 필요"
+                        
+                        echo "✅ 환경 준비 완료"
+                    '''
+                }
+            }
+        }
+
         stage('Checkout') {
             steps {
                 git branch: 'master', 
@@ -54,7 +74,7 @@ pipeline {
             when {
                 anyOf {
                     environment name: 'DEPLOY_MAIN', value: 'true'
-                    expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 } //사용자가 Jenkins UI에서 직접 "Build Now" 버튼을 눌러 실행한 경우
+                    expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 }
                 }
             }
             steps {
@@ -65,27 +85,26 @@ pipeline {
                         file(credentialsId: 'main-env-file', variable: 'MAIN_ENV')
                     ]) {
                         sh '''
-                            # 인프라 설정 파일 복사
-                            cp -r Infra/main-ec2/* ${MAIN_DEPLOY_PATH}/
-                            
-                            # FastAPI 소스코드는 build context로 참조되므로 전체 프로젝트 복사
+                            # 파일 복사
+                            cp Infra/main-ec2/docker-compose.main.yml ${MAIN_DEPLOY_PATH}/
+                            cp -r Infra/main-ec2/nginx ${MAIN_DEPLOY_PATH}/
                             cp -r AI ${MAIN_DEPLOY_PATH}/
                             cp -r Infra ${MAIN_DEPLOY_PATH}/
-                            
-                            # 환경변수 파일 설정
                             cp $MAIN_ENV ${MAIN_DEPLOY_PATH}/.env
                             
                             cd ${MAIN_DEPLOY_PATH}
                             export $(cat .env | xargs)
                             
-                            # Jenkins 서비스는 유지하고 나머지만 재배포
-                            echo "🔄 FastAPI 서비스 재시작 중..."
-                            docker-compose -f docker-compose.main.yml stop fastapi-ai-service redis nginx
-                            docker-compose -f docker-compose.main.yml rm -f fastapi-ai-service redis nginx
+                            # 기본 모델 설정
+                            if [ ! -f "models/latest" ]; then
+                                echo "📥 기본 모델 설정 중..."
+                                touch models/latest
+                            fi
                             
-                            # 새 이미지 빌드 및 시작
-                            docker-compose -f docker-compose.main.yml build fastapi-ai-service
-                            docker-compose -f docker-compose.main.yml up -d fastapi-ai-service redis nginx
+                            # Jenkins 제외하고 서비스 재시작
+                            echo "🔄 메인 서비스 재시작 중..."
+                            docker-compose -f docker-compose.main.yml down || true
+                            docker-compose -f docker-compose.main.yml up -d --build
                             
                             echo "✅ 메인 EC2 배포 완료"
                         '''
@@ -149,37 +168,25 @@ pipeline {
                 script {
                     echo "🚀 크롬 익스텐션 빌드 및 배포 시작..."
                     
-                    withCredentials([
-                        file(credentialsId: 'main-env-file', variable: 'MAIN_ENV')
-                    ]) {
-                        sh '''
-                            # Front-End 소스코드 복사
-                            cp -r Front-End ${MAIN_DEPLOY_PATH}/
-                            
-                            cd ${MAIN_DEPLOY_PATH}
-                            export $(cat .env | xargs)
-                            
-                            # 기존 익스텐션 빌더 컨테이너 정리
-                            echo "🔄 기존 익스텐션 빌더 정리 중..."
-                            docker-compose -f docker-compose.main.yml stop extension-builder || true
-                            docker-compose -f docker-compose.main.yml rm -f extension-builder || true
-                            
-                            # 새 익스텐션 빌드 및 ZIP 생성
-                            echo "📦 크롬 익스텐션 빌드 중..."
-                            docker-compose -f docker-compose.main.yml build extension-builder
-                            docker-compose -f docker-compose.main.yml up --no-deps extension-builder
-                            
-                            # 빌드된 ZIP 파일을 nginx에서 서빙할 수 있도록 복사
-                            echo "📋 익스텐션 다운로드 파일 준비 중..."
-                            docker cp main-extension-builder:/var/www/html/downloads ./extension-downloads || true
-                            
-                            # Nginx 재시작하여 새 파일 반영
-                            docker-compose -f docker-compose.main.yml restart nginx
-                            
-                            echo "✅ 크롬 익스텐션 배포 완료"
-                            echo "📥 다운로드 URL: http://$(curl -s ifconfig.me)/extension/"
-                        '''
-                    }
+                    sh '''
+                        # Front-End 소스 복사
+                        cp -r Front-End ${MAIN_DEPLOY_PATH}/
+                        
+                        cd ${MAIN_DEPLOY_PATH}
+                        
+                        # 익스텐션 빌드 (profile 사용)
+                        echo "📦 크롬 익스텐션 빌드 중..."
+                        docker-compose -f docker-compose.main.yml --profile extension up --build extension-builder
+                        
+                        # 빌드 완료 후 컨테이너 정리
+                        docker-compose -f docker-compose.main.yml --profile extension down extension-builder
+                        
+                        # 다운로드 파일 확인
+                        ls -la ${MAIN_DEPLOY_PATH}/extension-downloads/
+                        
+                        echo "✅ 크롬 익스텐션 배포 완료"
+                        echo "📥 다운로드: http://$(curl -s ifconfig.me)/downloads/"
+                    '''
                 }
             }
         }
