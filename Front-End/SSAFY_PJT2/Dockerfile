@@ -34,8 +34,9 @@ FROM nginx:alpine
 COPY --from=builder /app/dist /var/www/html/extension
 
 # 익스텐션 매니페스트 파일 검증 및 권한 설정
+# 빌드 결과물 확인용
 RUN chmod -R 755 /var/www/html/extension && \
-    ls -la /var/www/html/extension/               # 빌드 결과물 확인용
+    ls -la /var/www/html/extension/
 
 # Nginx 설정을 익스텐션 다운로드용으로 커스터마이징
 COPY nginx.conf /etc/nginx/nginx.conf
@@ -45,8 +46,8 @@ COPY create-extension-zip.sh /usr/local/bin/
 
 # 스크립트 실행 권한 부여 및 ZIP 패키지 생성
 RUN chmod +x /usr/local/bin/create-extension-zip.sh && \
-    apk add --no-cache zip && \                   # ZIP 유틸리티 설치
-    /usr/local/bin/create-extension-zip.sh        # 익스텐션 ZIP 패키지 생성
+    apk add --no-cache zip && \
+    /usr/local/bin/create-extension-zip.sh
 
 # HTTP 포트 노출 (개발자가 익스텐션 다운로드할 수 있도록)
 EXPOSE 80

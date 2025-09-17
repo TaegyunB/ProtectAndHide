@@ -9,13 +9,19 @@ FROM python:3.11.13-slim
 WORKDIR /app
 
 # 시스템 패키지 업데이트 및 필수 도구 설치
+# 헬스체크용 HTTP 클라이언트
+# Python 패키지 컴파일용 C 컴파일러
+# C++ 컴파일러 (일부 ML 라이브러리에서 필요)
+# C 라이브러리 개발 헤더
+# 수학 연산 최적화 라이브러리 (NumPy, SciPy 가속화)
+# 패키지 캐시 삭제로 이미지 크기 최적화
 RUN apt-get update && apt-get install -y \
-    curl \              # 헬스체크용 HTTP 클라이언트
-    gcc \               # Python 패키지 컴파일용 C 컴파일러
-    g++ \               # C++ 컴파일러 (일부 ML 라이브러리에서 필요)
-    libc6-dev \         # C 라이브러리 개발 헤더
-    libopenblas-dev \   # 수학 연산 최적화 라이브러리 (NumPy, SciPy 가속화)
-    && rm -rf /var/lib/apt/lists/*  # 패키지 캐시 삭제로 이미지 크기 최적화
+    curl \
+    gcc \
+    g++ \
+    libc6-dev \
+    libopenblas-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 # Python 의존성 파일을 먼저 복사 (Docker 레이어 캐싱 최적화)
 COPY requirements.txt .
