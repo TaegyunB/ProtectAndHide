@@ -1,9 +1,10 @@
+import os
 import time
 import warnings
 from typing import List, Dict
 import torch
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
-from utils.config import (
+from ..utils.config import (
     MODEL_PATH, DEVICE, TORCH_THREADS, LABEL_COLUMNS, 
     DEFAULT_BATCH_SIZE, MAX_SEQUENCE_LENGTH
 )
@@ -18,33 +19,81 @@ class MLService:
         self.tokenizer = None
         self.device = None
         self._is_loaded = False
+        # 실제 추론에 사용할 라벨 순서 (config.json의 id2label 우선, 없으면 LABEL_COLUMNS 폴백)
+        self.labels = list(LABEL_COLUMNS)
+
+    def _resolve_model_dir(self, model_path: str) -> str:
+        """상대경로를 절대경로로 정규화하고 존재/디렉터리 여부를 보장"""
+        # 환경변수 MODEL_DIR가 있으면 우선
+        env_path = os.getenv("MODEL_DIR")
+        path = env_path or model_path or MODEL_PATH
+        resolved = os.path.abspath(os.path.normpath(path))
+        if not os.path.isdir(resolved):
+            raise FileNotFoundError(f"MODEL_DIR not found: {resolved}")
+        return resolved
+
+    def _load_id2label(self, model_dir: str):
+        """config.json에서 id2label을 읽어 self.labels를 세팅 (없으면 유지)"""
+        cfg_path = os.path.join(model_dir, "config.json")
+        try:
+            with open(cfg_path, encoding="utf-8") as f:
+                cfg = json.load(f)
+            id2label = cfg.get("id2label")
+            if isinstance(id2label, dict) and len(id2label) > 0:
+                # 키가 "0","1",... 일 수 있으니 인덱스 순서대로 정렬
+                self.labels = [id2label[str(i)] for i in range(len(id2label))]
+        except Exception:
+            # 없거나 깨져 있으면 폴백 라벨 유지
+            pass
     
     def load_model(self, model_path: str = MODEL_PATH):
-        """모델 로딩 및 CPU 최적화"""
-        print(f"모델 로딩 중: {model_path}")
-        
+        """모델 로딩 및 디바이스/스레드/워밍업 설정"""
         try:
-            # 토크나이저 로딩
-            self.tokenizer = AutoTokenizer.from_pretrained(model_path)
-            
-            # 모델 로딩
-            self.model = AutoModelForSequenceClassification.from_pretrained(model_path)
-            
-            # CPU 최적화 설정
-            self.device = torch.device(DEVICE)
-            self.model = self.model.to(self.device)
+            model_dir = self._resolve_model_dir(model_path)
+            print(f"[ml_service] 모델 로딩 중: {model_dir}")
+
+            # 로컬 파일만 사용해서 HF Hub 검증/다운로드 시도 차단
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                model_dir, use_fast=True, local_files_only=True
+            )
+            self.model = AutoModelForSequenceClassification.from_pretrained(
+                model_dir, local_files_only=True
+            )
+
+            # 라벨 동기화
+            self._load_id2label(model_dir)
+            print(f"[ml_service] labels: {self.labels}")
+
+            # 디바이스 설정
+            self.device = torch.device(DEVICE)  # "cuda" or "cpu" 가 config에 들어있다고 가정
+            self.model.to(self.device)
             self.model.eval()
-            
+
             # CPU 스레드 최적화
-            torch.set_num_threads(TORCH_THREADS)
-            
+            try:
+                torch.set_num_threads(int(TORCH_THREADS))
+            except Exception:
+                pass
+
+            # 워밍업 추론 (첫 요청 지연 방지)
+            with torch.inference_mode():
+                dummy_inputs = self.tokenizer(
+                    "warmup", truncation=True, max_length=16, return_tensors="pt"
+                )
+                dummy_inputs = {k: v.to(self.device) for k, v in dummy_inputs.items()}
+                _ = self.model(**dummy_inputs)
+
             self._is_loaded = True
-            print(f"모델 로딩 완료 ({self.device})")
-            print(f"라벨: {LABEL_COLUMNS}")
-            
+            print(f"[ml_service] 모델 로딩 완료 ({self.device})")
+
         except Exception as e:
-            print(f"모델 로딩 실패: {e}")
-            raise e
+            import traceback
+            print(f"[ml_service] 모델 로딩 실패: {e}")
+            traceback.print_exc()
+            self._is_loaded = False
+            self.device = None
+            # 예외를 다시 던지지 않고 상태만 false로 두면 /health에서 503을 주도록 할 수도 있음
+            # 필요하면 raise e
     
     def is_loaded(self) -> bool:
         """모델 로딩 상태 확인"""
