@@ -4,7 +4,7 @@ version: '3.8'
 services:
   spring-app:
     build:
-      context: ../../Back-End/SSAFY-PJT2    # 실제 Spring Boot 소스코드 경로
+      context: ../../Back-End/SSAFY-PJT2    # Spring Boot 서비스 경로 (git 구조와 동일)
       dockerfile: Dockerfile                # Back-End/SSAFY-PJT2/Dockerfile 사용
     container_name: support-spring
     ports:

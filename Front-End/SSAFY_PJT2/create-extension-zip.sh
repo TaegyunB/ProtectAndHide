@@ -14,11 +14,7 @@ mkdir -p ${ZIP_DIR}
 
 # 익스텐션 파일들을 ZIP으로 압축 (개발자가 바로 설치할 수 있도록)
 cd ${EXTENSION_DIR}
-zip -r "${ZIP_DIR}/${ZIP_NAME}" . \
-    -x "*.map" \                                # 소스맵 파일 제외
-    -x "*.ts" \                                 # TypeScript 소스 제외
-    -x "node_modules/*" \                       # node_modules 제외
-    -x ".git/*"                                 # Git 파일 제외
+zip -r "${ZIP_DIR}/${ZIP_NAME}" . -x "*.map" "*.ts" "node_modules/*" ".git/*"
 
 # 최신 버전 심볼릭 링크 생성 (항상 최신 버전을 가리키도록)
 ln -sf ${ZIP_NAME} ${ZIP_DIR}/latest.zip
