@@ -13,6 +13,7 @@ from models.schemas import (
     PredictionResponse, BatchPredictionResponse
 )
 from utils.config import LABEL_DESCRIPTIONS
+from contextlib import asynccontextmanager
 
 # FastAPI 앱 초기화
 app = FastAPI(
@@ -21,10 +22,14 @@ app = FastAPI(
     version="1.0.0"
 )
 
-@app.on_event("startup")
-async def startup_event():
-    """서버 시작시 모델 로딩"""
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """애플리케이션 생명주기 관리"""
+    # 시작 시 실행
     ml_service.load_model()
+    yield
+    # 종료 시 실행 (필요한 경우)
+    # cleanup 코드
 
 @app.get("/")
 async def root():
