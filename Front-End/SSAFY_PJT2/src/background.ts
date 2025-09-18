@@ -90,3 +90,23 @@ chrome.runtime.onMessage.addListener((msg) => {
     chrome.runtime.openOptionsPage();
   }
 });
+
+
+
+// ---- CV metrics sink ----
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === "CV_METRIC") {
+    const metric = msg.payload;
+    // append into storage.local 'cv_metrics'
+    chrome.storage.local.get({ cv_metrics: [] }, (res) => {
+      const arr = Array.isArray(res.cv_metrics) ? res.cv_metrics : [];
+      arr.push(metric);
+      chrome.storage.local.set({ cv_metrics: arr }, () => {
+        // eslint-disable-next-line no-console
+        console.log("[BG] CV_METRIC stored:", metric.url, metric.elapsedFromNavMs, "ms");
+        sendResponse({ ok: true });
+      });
+    });
+    return true; // async
+  }
+});
