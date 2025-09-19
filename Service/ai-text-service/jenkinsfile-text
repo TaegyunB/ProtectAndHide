@@ -98,7 +98,6 @@ pipeline {
                         --name ${SERVICE_NAME} \
                         --restart unless-stopped \
                         -p ${SERVICE_PORT}:8000 \
-                        -v ${DEPLOY_PATH}/app/logs:/app/logs \
                         --env-file .env \
                         ${SERVICE_NAME}:latest
                     
@@ -115,7 +114,7 @@ pipeline {
                     sleep 30
                     
                     # 헬스체크 (최대 10회 시도)
-                    for i in {1..10}; do
+                    for i in $(seq 1 10); do
                         echo "🔍 헬스체크 시도 $i/10..."
                         
                         if curl -f http://localhost:${SERVICE_PORT}/health > /dev/null 2>&1; then
@@ -124,7 +123,7 @@ pipeline {
                             exit 0
                         fi
                         
-                        echo "⏳ 서비스 응답 대기 중... (${i}/10)"
+                        echo "⏳ 서비스 응답 대기 중... ($i/10)"
                         sleep 15
                     done
                     
