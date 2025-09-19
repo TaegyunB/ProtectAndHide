@@ -1,6 +1,5 @@
 package backend.SSAFY_PTJ2.global.config;
 
-import com.corundumstudio.socketio.Configuration;
 import com.corundumstudio.socketio.SocketIOServer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -25,7 +24,7 @@ public class SocketIOConfig {
      */
     @Bean
     public SocketIOServer socketIOServer() {
-        Configuration config = new Configuration();
+        com.corundumstudio.socketio.Configuration config = new com.corundumstudio.socketio.Configuration();
         config.setHostname(host);
         config.setPort(port);
 
