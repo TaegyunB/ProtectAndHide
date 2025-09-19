@@ -117,7 +117,13 @@ pipeline {
                     for i in $(seq 1 10); do
                         echo "🔍 헬스체크 시도 $i/10..."
                         
-                        if curl -s ai-text-service:8000/health > /dev/null 2>&1; then
+                        # curl 상세 로그로 디버깅 (호스트 네트워크 사용)
+                        response=$(curl -s -w "%{http_code}" host.docker.internal:${SERVICE_PORT}/health 2>/dev/null || curl -s -w "%{http_code}" 172.17.0.1:${SERVICE_PORT}/health 2>/dev/null || echo "000")
+                        http_code="${response: -3}"
+                        
+                        echo "HTTP 응답 코드: $http_code"
+                        
+                        if [ "$http_code" = "200" ]; then
                             echo "✅ ${SERVICE_NAME} 정상 동작 확인!"
                             echo "🌐 서비스 URL: http://$(curl -s ifconfig.me):${SERVICE_PORT}"
                             exit 0
