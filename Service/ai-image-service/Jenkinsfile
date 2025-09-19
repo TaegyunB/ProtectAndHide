@@ -20,16 +20,19 @@ pipeline {
     }
 
     stage('Prepare deploy dir') {
-      steps {
-        sh '''
-          mkdir -p ${DEPLOY_PATH}
-          rm -rf ${DEPLOY_PATH}/backup || true
-          if [ -d "${DEPLOY_PATH}/app" ]; then mv ${DEPLOY_PATH}/app ${DEPLOY_PATH}/backup; fi
-          cp -r Service/ai-image-service ${DEPLOY_PATH}/app
-          chmod -R 755 ${DEPLOY_PATH}/app
-        '''
-      }
+        steps {
+            sh '''
+            set -e
+            mkdir -p ${DEPLOY_PATH}
+            rm -rf ${DEPLOY_PATH}/backup || true
+            if [ -d "${DEPLOY_PATH}/app" ]; then mv ${DEPLOY_PATH}/app ${DEPLOY_PATH}/backup; fi
+            mkdir -p ${DEPLOY_PATH}/app
+            cp -r Service/ai-image-service/. ${DEPLOY_PATH}/app/
+            chmod -R 755 ${DEPLOY_PATH}/app
+            '''
+        }
     }
+
 
     stage('Test (smoke)') {
         steps {
