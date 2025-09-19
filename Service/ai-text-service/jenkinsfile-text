@@ -24,16 +24,16 @@ pipeline {
                 echo "📁 배포 디렉토리 준비 중..."
                 sh '''
                     # 배포 디렉토리 생성
-                    sudo mkdir -p ${DEPLOY_PATH}
-                    sudo chmod -R 755 ${DEPLOY_PATH}
+                    mkdir -p ${DEPLOY_PATH}
+                    chmod -R 755 ${DEPLOY_PATH}
                     
                     # 기존 파일 백업 및 정리
                     if [ -d "${DEPLOY_PATH}/backup" ]; then
-                        sudo rm -rf ${DEPLOY_PATH}/backup
+                        rm -rf ${DEPLOY_PATH}/backup
                     fi
                     
                     if [ -d "${DEPLOY_PATH}/app" ]; then
-                        sudo mv ${DEPLOY_PATH}/app ${DEPLOY_PATH}/backup
+                        mv ${DEPLOY_PATH}/app ${DEPLOY_PATH}/backup
                     fi
                     
                     echo "✅ 배포 디렉토리 준비 완료"
@@ -46,11 +46,10 @@ pipeline {
                 echo "📦 ${SERVICE_NAME} 파일 복사 중..."
                 sh '''
                     # 서비스 파일 복사
-                    sudo cp -r services/${SERVICE_NAME} ${DEPLOY_PATH}/app
+                    cp -r services/${SERVICE_NAME} ${DEPLOY_PATH}/app
                     
                     # 권한 설정
-                    sudo chown -R ubuntu:ubuntu ${DEPLOY_PATH}/app
-                    sudo chmod -R 755 ${DEPLOY_PATH}/app
+                    chmod -R 755 ${DEPLOY_PATH}/app
                     
                     # 복사된 파일 확인
                     echo "📋 복사된 파일 목록:"
@@ -175,11 +174,11 @@ pipeline {
                 
                 # 환경변수 파일 보안 삭제
                 if [ -f "${DEPLOY_PATH}/app/.env" ]; then
-                    sudo rm -f ${DEPLOY_PATH}/app/.env
+                    rm -f ${DEPLOY_PATH}/app/.env
                 fi
                 
                 # 미사용 Docker 이미지 정리
-                docker text prune -f || true
+                docker image prune -f || true
                 
                 echo "✅ 정리 완료"
             '''
