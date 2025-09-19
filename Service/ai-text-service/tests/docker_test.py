@@ -111,7 +111,7 @@ def test_single_predict():
     """단일 텍스트 예측 테스트"""
     print("\n=== Single Predict Test ===")
     
-    test_text = "흔들 출렁이는 거 봐라 위에 올라타 흔들 출렁이면 극락일듯....한번 담궈야되는데...."
+    test_text = "이거 보니까 울나라 음악방송 의상규제가 얼마나 독한지 알겠다 ㅋㅋㅋ 해외가면 이렇게 섹시하게 입을 수 있는데 울나라는 아직도 조선시대임 여가부 없애라"
     
     try:
         response = requests.post(
