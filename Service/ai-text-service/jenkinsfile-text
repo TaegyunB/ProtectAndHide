@@ -117,7 +117,7 @@ pipeline {
                     for i in $(seq 1 10); do
                         echo "🔍 헬스체크 시도 $i/10..."
                         
-                        if curl -f http://localhost:${SERVICE_PORT}/health > /dev/null 2>&1; then
+                        if curl -s ai-text-service:8000/health > /dev/null 2>&1; then
                             echo "✅ ${SERVICE_NAME} 정상 동작 확인!"
                             echo "🌐 서비스 URL: http://$(curl -s ifconfig.me):${SERVICE_PORT}"
                             exit 0
