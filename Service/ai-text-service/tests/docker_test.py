@@ -183,7 +183,7 @@ def main():
         print("❌ Filter page failed")
     
     print("\n" + "=" * 50)
-    print("Test completed!")
+    print("Test completed")
 
 if __name__ == "__main__":
     main()
