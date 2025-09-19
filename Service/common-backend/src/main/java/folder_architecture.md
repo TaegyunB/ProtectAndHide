@@ -30,7 +30,8 @@ main
 [Domain] MessageService (정제/검증)
        ↓
 [Infrastructure/connector] DockerMessageClient (외부 컨테이너 송신)
-
+       ↓
+FastAPI Docker Container (HTTP)
 ```
 Adapter: "들어오는 이벤트 처리"
 
