@@ -10,8 +10,6 @@ pipeline {
     DEPLOY_PATH  = '/home/ubuntu/services/image'
   }
 
-  options { timestamps(); ansiColor('xterm') }
-
   stages {
     stage('Checkout') {
       steps {
