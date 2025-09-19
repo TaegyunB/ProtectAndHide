@@ -19,7 +19,7 @@ COPY requirements.txt .
 
 # pip 업그레이드 및 의존성 설치 (wheel 생성)
 RUN pip install --upgrade pip && \
-    pip wheel --no-cache-dir --no-deps --wheel-dir /wheels -r requirements.txt
+    pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
 # =============================================================================
 # Stage 2: 런타임 환경
@@ -43,12 +43,19 @@ RUN groupadd -r aitext && useradd -r -g aitext aitext
 # 애플리케이션 작업 디렉토리 설정
 WORKDIR /app
 
-# 빌드 스테이지에서 생성된 wheel 파일들 복사 및 설치
+# 빌드 스테이지에서 생성된 wheel 파일들과 requirements.txt 복사
 COPY --from=builder /wheels /wheels
-RUN pip install --no-cache /wheels/*
+COPY requirements.txt .
+
+# wheel 파일들로부터 의존성 설치
+RUN pip install --no-cache-dir --find-links /wheels -r requirements.txt && \
+    rm -rf /wheels
 
 # 애플리케이션 소스코드 복사
 COPY . .
+
+# 모델 파일이 올바르게 복사되었는지 확인
+RUN ls -la /app/models/final_multilabel_model/ || echo "모델 파일 복사 실패"
 
 # aitext 사용자에게 디렉토리 권한 부여
 RUN chown -R aitext:aitext /app
@@ -63,7 +70,7 @@ EXPOSE 8000
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH="/app" \
-    WORKERS=4 \
+    WORKERS=1 \
     HOST=0.0.0.0 \
     PORT=8000 \
     LOG_LEVEL=info
@@ -76,4 +83,4 @@ HEALTHCHECK --interval=30s \
             CMD curl -f http://localhost:8000/health || exit 1
 
 # Uvicorn으로 FastAPI 애플리케이션 실행
-ENTRYPOINT ["sh", "-c", "uvicorn app.main:app --host $HOST --port $PORT --workers $WORKERS --log-level $LOG_LEVEL"]
+CMD ["sh", "-c", "uvicorn app.main:app --host $HOST --port $PORT --workers $WORKERS --log-level $LOG_LEVEL"]
