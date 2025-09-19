@@ -3,7 +3,7 @@
 # =============================================================================
 
 # Stage 1: 빌드 환경
-FROM python:3.11-slim as builder
+FROM python:3.11-slim AS builder
 
 # 빌드용 작업 디렉토리 설정
 WORKDIR /workspace

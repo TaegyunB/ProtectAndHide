@@ -98,7 +98,6 @@ pipeline {
                         --name ${SERVICE_NAME} \
                         --restart unless-stopped \
                         -p ${SERVICE_PORT}:8000 \
-                        -v ${DEPLOY_PATH}/app/models:/app/models \
                         -v ${DEPLOY_PATH}/app/logs:/app/logs \
                         --env-file .env \
                         ${SERVICE_NAME}:latest
