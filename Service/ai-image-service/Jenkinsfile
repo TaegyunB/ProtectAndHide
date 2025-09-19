@@ -1,0 +1,115 @@
+pipeline {
+  agent any
+  environment {
+    GITLAB_REPO  = 'https://lab.ssafy.com/s13-bigdata-dist-sub1/S13P21A207.git'
+    BRANCH_NAME  = 'deploy-image'
+    SERVICE_NAME = 'ai-image-service'
+    SERVICE_PORT = '8080'      // 외부 노출 포트
+    CONTAINER_PORT = '8080'    // 앱 내부 포트(uvicorn)
+    CREDENTIALS_ID = 'gitlab-token'
+    DEPLOY_PATH  = '/home/ubuntu/services/image'
+  }
+
+  options { timestamps(); ansiColor('xterm') }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        git branch: "${BRANCH_NAME}",
+            credentialsId: "${CREDENTIALS_ID}",
+            url: "${GITLAB_REPO}"
+      }
+    }
+
+    stage('Prepare deploy dir') {
+      steps {
+        sh '''
+          mkdir -p ${DEPLOY_PATH}
+          rm -rf ${DEPLOY_PATH}/backup || true
+          if [ -d "${DEPLOY_PATH}/app" ]; then mv ${DEPLOY_PATH}/app ${DEPLOY_PATH}/backup; fi
+          cp -r Service/ai-image-service ${DEPLOY_PATH}/app
+          chmod -R 755 ${DEPLOY_PATH}/app
+        '''
+      }
+    }
+
+    stage('Test (smoke)') {
+      steps {
+        dir("${DEPLOY_PATH}/app") {
+          sh '''
+            python3 -m venv .venv
+            . .venv/bin/activate
+            pip install -r requirements.txt pytest
+            pytest -q
+          '''
+        }
+      }
+    }
+
+    stage('Build image') {
+      steps {
+        script { env.SHA = sh(script: 'git rev-parse --short HEAD', returnStdout: true).trim() }
+        dir("${DEPLOY_PATH}/app") {
+          sh '''
+            docker stop ${SERVICE_NAME} || true
+            docker rm ${SERVICE_NAME} || true
+            docker rmi ${SERVICE_NAME}:latest || true
+
+            docker build -t ${SERVICE_NAME}:latest -t ${SERVICE_NAME}:${SHA} .
+          '''
+        }
+      }
+    }
+
+    stage('Run container') {
+      steps {
+        dir("${DEPLOY_PATH}/app") {
+          sh '''
+            # .env 없으면 생성(기본값)
+            [ -f .env ] || cat > .env <<EOF
+MODEL_PATH=./models/student_ft_best.keras
+CLASSMAP_PATH=./models/class_mapping.json
+THRESH_PATH=./models/thresholds.json
+IMG_SIZE=192
+TOPK=3
+ALLOWED_MIME=image/jpeg,image/png,image/webp
+EOF
+
+            docker run -d \
+              --name ${SERVICE_NAME} \
+              --restart unless-stopped \
+              -p ${SERVICE_PORT}:${CONTAINER_PORT} \
+              --env-file .env \
+              ${SERVICE_NAME}:latest
+          '''
+        }
+      }
+    }
+
+    stage('Health check') {
+      steps {
+        sh '''
+          sleep 10
+          docker ps --filter name=${SERVICE_NAME} --filter status=running | grep -q ${SERVICE_NAME}
+          curl -fsS http://localhost:${SERVICE_PORT}/health
+        '''
+      }
+    }
+  }
+
+  post {
+    success {
+      sh 'docker ps --filter name=${SERVICE_NAME} --format "table {{.Names}}\\t{{.Status}}\\t{{.Ports}}"'
+    }
+    failure {
+      sh '''
+        echo "---- last logs ----"
+        docker logs ${SERVICE_NAME} --tail=200 || true
+        df -h; free -h; docker ps -a
+      '''
+    }
+    always {
+      sh 'docker image prune -f || true'
+    }
+  }
+}
