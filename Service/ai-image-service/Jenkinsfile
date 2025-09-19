@@ -32,16 +32,17 @@ pipeline {
     }
 
     stage('Test (smoke)') {
-      steps {
-        dir("${DEPLOY_PATH}/app") {
-          sh '''
-            python3 -m venv .venv
-            . .venv/bin/activate
-            pip install -r requirements.txt pytest
-            pytest -q
-          '''
+        steps {
+            sh """
+            docker run --rm -v ${DEPLOY_PATH}/app:/app -w /app python:3.11-slim bash -lc '
+                apt-get update && apt-get install -y --no-install-recommends \
+                libjpeg62-turbo-dev zlib1g-dev libpng-dev &&
+                python -m pip install --upgrade pip setuptools wheel &&
+                pip install --no-cache-dir -r requirements.txt pytest &&
+                pytest -q
+            '
+            """
         }
-      }
     }
 
     stage('Build image') {
