@@ -1,7 +1,11 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
 import backend.SSAFY_PTJ2.application.MessageApplicationService;
-import backend.SSAFY_PTJ2.domain.common.dto.MessageDto;
+import backend.SSAFY_PTJ2.domain.common.dto.GeneralMessageDto;
+import backend.SSAFY_PTJ2.domain.textfilter.dto.TextAnalysisRequestDto;
+import backend.SSAFY_PTJ2.domain.textfilter.dto.TextAnalysisResponseDto;
+import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterRequestDto;
+import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterResponseDto;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.ConnectListener;
 import com.corundumstudio.socketio.listener.DataListener;
@@ -34,10 +38,10 @@ public class MessageSocketHandler {
         };
 
         // 일반 메시지 수신 리스너
-        DataListener<MessageDto> onMessageReceived = (client, data, ackSender) -> {
+        DataListener<GeneralMessageDto> onMessageReceived = (client, data, ackSender) -> {
             log.info("메시지 수신: {} from {}", data, client.getSessionId());
             try {
-                MessageDto response = messageApplicationService.processMessage(data);
+                GeneralMessageDto response = messageApplicationService.processMessage(data);
                 client.sendEvent("message_processed", response);
             } catch (Exception e) {
                 log.error("메시지 처리 중 오류 발생", e);
@@ -46,10 +50,10 @@ public class MessageSocketHandler {
         };
 
         // 텍스트 필터링 요청 리스너
-        DataListener<MessageDto> onTextFilterRequest = (client, data, ackSender) -> {
+        DataListener<TextAnalysisRequestDto> onTextFilterRequest = (client, data, ackSender) -> {
             log.info("텍스트 필터링 요청: {} from {}", data, client.getSessionId());
             try {
-                MessageDto response = messageApplicationService.processTextFilter(data);
+                TextAnalysisResponseDto response = messageApplicationService.processTextFilter(data);
                 client.sendEvent("text_filter_response", response);
             } catch (Exception e) {
                 log.error("텍스트 필터링 처리 중 오류 발생", e);
@@ -58,10 +62,10 @@ public class MessageSocketHandler {
         };
 
         // 이미지 필터링 요청 리스너
-        DataListener<MessageDto> onImageFilterRequest = (client, data, ackSender) -> {
+        DataListener<ImageFilterRequestDto> onImageFilterRequest = (client, data, ackSender) -> {
             log.info("이미지 필터링 요청: {} from {}", data, client.getSessionId());
             try {
-                MessageDto response = messageApplicationService.processImageFilter(data);
+                ImageFilterResponseDto response = messageApplicationService.processImageFilter(data);
                 client.sendEvent("image_filter_response", response);
             } catch (Exception e) {
                 log.error("이미지 필터링 처리 중 오류 발생", e);
@@ -72,11 +76,12 @@ public class MessageSocketHandler {
         // 리스너 등록
         socketIOServer.addConnectListener(onConnected);
         socketIOServer.addDisconnectListener(onDisconnected);
-        socketIOServer.addEventListener("extension_message", MessageDto.class, onMessageReceived);
-        socketIOServer.addEventListener("text_filter_request", MessageDto.class, onTextFilterRequest);
-        socketIOServer.addEventListener("image_filter_request", MessageDto.class, onImageFilterRequest);
+        socketIOServer.addEventListener("extension_message", GeneralMessageDto.class, onMessageReceived);
+        socketIOServer.addEventListener("text-analysis", TextAnalysisRequestDto.class, onTextFilterRequest);
+        socketIOServer.addEventListener("image_filter_request", ImageFilterRequestDto.class, onImageFilterRequest);
 
         socketIOServer.start();
+
         log.info("Socket.IO 서버가 시작되었습니다. Port: {}", socketIOServer.getConfiguration().getPort());
     }
 }

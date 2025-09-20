@@ -1,6 +1,11 @@
 package backend.SSAFY_PTJ2.application;
 
+import backend.SSAFY_PTJ2.domain.common.dto.GeneralMessageDto;
 import backend.SSAFY_PTJ2.domain.common.dto.MessageDto;
+import backend.SSAFY_PTJ2.domain.textfilter.dto.TextAnalysisRequestDto;
+import backend.SSAFY_PTJ2.domain.textfilter.dto.TextAnalysisResponseDto;
+import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterRequestDto;
+import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterResponseDto;
 import backend.SSAFY_PTJ2.domain.common.service.MessageService;
 import backend.SSAFY_PTJ2.infrastructure.connector.DockerMessageClient;
 import lombok.RequiredArgsConstructor;
@@ -27,7 +32,7 @@ public class MessageApplicationService {
      * @param messageDto 처리할 메시지
      * @return 처리된 메시지
      */
-    public MessageDto processMessage(MessageDto messageDto) {
+    public GeneralMessageDto processMessage(GeneralMessageDto messageDto) {
         log.info("일반 메시지 처리 시작: {}", messageDto.getMessageId());
 
         try {
@@ -49,17 +54,17 @@ public class MessageApplicationService {
 
         } catch (Exception e) {
             log.error("일반 메시지 처리 중 오류 발생: {}", e.getMessage(), e);
-            return createErrorResponse(messageDto, e.getMessage());
+            return createGeneralErrorResponse(messageDto, e.getMessage());
         }
     }
 
     /**
      * 텍스트 필터링 처리 유스케이스
-     * @param messageDto 필터링할 텍스트 메시지
-     * @return 필터링된 메시지
+     * @param requestDto 필터링할 텍스트 요청
+     * @return 필터링된 결과
      */
-    public MessageDto processTextFilter(MessageDto messageDto) {
-        log.info("텍스트 필터링 처리 시작: {}", messageDto.getMessageId());
+    public TextAnalysisResponseDto processTextFilter(TextAnalysisRequestDto requestDto) {
+        log.info("텍스트 필터링 처리 시작: {}", requestDto.getSenderId());
 
         try {
             // 1. 텍스트 메시지 검증 (도메인 서비스)
@@ -80,17 +85,17 @@ public class MessageApplicationService {
 
         } catch (Exception e) {
             log.error("텍스트 필터링 처리 중 오류 발생: {}", e.getMessage(), e);
-            return createErrorResponse(messageDto, e.getMessage());
+            return createTextErrorResponse(requestDto, e.getMessage());
         }
     }
 
     /**
      * 이미지 필터링 처리 유스케이스
-     * @param messageDto 필터링할 이미지 메시지
-     * @return 필터링된 메시지
+     * @param requestDto 필터링할 이미지 요청
+     * @return 필터링된 결과
      */
-    public MessageDto processImageFilter(MessageDto messageDto) {
-        log.info("이미지 필터링 처리 시작: {}", messageDto.getMessageId());
+    public ImageFilterResponseDto processImageFilter(ImageFilterRequestDto requestDto) {
+        log.info("이미지 필터링 처리 시작: {}", requestDto.getSenderId());
 
         try {
             // 1. 이미지 메시지 검증 (도메인 서비스)
@@ -111,26 +116,50 @@ public class MessageApplicationService {
 
         } catch (Exception e) {
             log.error("이미지 필터링 처리 중 오류 발생: {}", e.getMessage(), e);
-            return createErrorResponse(messageDto, e.getMessage());
+            return createImageErrorResponse(requestDto, e.getMessage());
         }
     }
 
     /**
-     * 에러 응답 생성
-     * @param originalMessage 원본 메시지
-     * @param errorMessage 에러 메시지
-     * @return 에러 응답 메시지
+     * 일반 메시지 에러 응답 생성
      */
-    private MessageDto createErrorResponse(MessageDto originalMessage, String errorMessage) {
-        return MessageDto.builder()
+    private GeneralMessageDto createGeneralErrorResponse(GeneralMessageDto originalMessage, String errorMessage) {
+        return GeneralMessageDto.builder()
                 .messageId(originalMessage.getMessageId() != null ?
                     originalMessage.getMessageId() : UUID.randomUUID().toString())
                 .type(originalMessage.getType())
                 .content("처리 실패")
-                .status(MessageDto.ProcessStatus.FAILED)
+                .status(GeneralMessageDto.ProcessStatus.FAILED)
                 .errorMessage(errorMessage)
                 .timestamp(LocalDateTime.now())
                 .senderId(originalMessage.getSenderId())
+                .build();
+    }
+
+    /**
+     * 텍스트 분석 에러 응답 생성
+     */
+    private TextAnalysisResponseDto createTextErrorResponse(TextAnalysisRequestDto originalRequest, String errorMessage) {
+        return TextAnalysisResponseDto.builder()
+                .originalText(originalRequest.getContent())
+                .status(TextAnalysisResponseDto.ProcessStatus.FAILED)
+                .errorMessage(errorMessage)
+                .timestamp(LocalDateTime.now())
+                .senderId(originalRequest.getSenderId())
+                .build();
+    }
+
+    /**
+     * 이미지 필터링 에러 응답 생성
+     */
+    private ImageFilterResponseDto createImageErrorResponse(ImageFilterRequestDto originalRequest, String errorMessage) {
+        return ImageFilterResponseDto.builder()
+                .originalFileName(originalRequest.getFileName())
+                .result(ImageFilterResponseDto.FilterResult.BLOCKED)
+                .status(ImageFilterResponseDto.ProcessStatus.FAILED)
+                .errorMessage(errorMessage)
+                .timestamp(LocalDateTime.now())
+                .senderId(originalRequest.getSenderId())
                 .build();
     }
 }
