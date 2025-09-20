@@ -91,7 +91,9 @@ function isVideoLoaded(video: HTMLVideoElement) {
 
 function watchImage(img: HTMLImageElement) {
   if (img.getAttribute(ATTR)) return;
+  if (shouldSkipByAttr(img)) return; 
   if (isProfileContext(img)) return; 
+  if (isLogo(img)) return;   
   img.setAttribute(ATTR, "1");
 
 
@@ -111,6 +113,7 @@ function watchImage(img: HTMLImageElement) {
 
 function watchVideo(video: HTMLVideoElement) {
   if (video.getAttribute(ATTR)) return;
+  if (shouldSkipByAttr(video)) return;
   video.setAttribute(ATTR, "1");
 
   const hideOverlay = () => removeOverlay(video);
@@ -139,7 +142,13 @@ const io = new IntersectionObserver((entries) => {
   for (const e of entries) {
     if (!e.isIntersecting) continue;
     const el = e.target as HTMLElement;
-    // 들어온 순간 오버레이 띄움 (이미 로드 완료일 수도 있으니 체크)
+    
+    if (shouldSkipByAttr(el) || isLogo(el)) {  // 🆕 관찰 즉시 제외
+      io.unobserve(el);
+      continue;
+    }
+
+
     if (el instanceof HTMLImageElement) {
       if (isLikelyAvatar(el)) { io.unobserve(el); continue; }
       if (!isImageLoaded(el)) addOverlay(el);
@@ -187,8 +196,47 @@ const PROFILE_CTX_SELECTOR = [
   "ytd-author-comment-badge-renderer",
 ].join(",");
 
+
+const LOGO_CTX_SELECTOR = [
+  "#logo",
+  '[id*="logo"]',
+  '[class*="logo"]',
+  'header [class*="logo"]',
+  'nav [class*="logo"]',
+  // 접근성/대체텍스트 기반
+  'a[aria-label*="logo" i]',
+  'img[alt*="logo" i]',
+  'svg[aria-label*="logo" i]',
+].join(",");
+
+
+function isLogo(el: Element): boolean {
+  const node = el as HTMLElement;
+  if (node.closest?.(LOGO_CTX_SELECTOR)) return true;
+
+  // 파일명/경로/alt 휴리스틱 (브랜드마크/파비콘 포함)
+  if (el instanceof HTMLImageElement) {
+    const alt = (el.alt || "").toLowerCase();
+    const src = (el.currentSrc || el.src || "").toLowerCase();
+    if (/logo|brand|favicon|mark/.test(alt) || /logo|brand|favicon|mark/.test(src)) {
+      return true;
+    }
+
+    // 헤더/내비 안의 작은 마크류 (과하지 않게 보수적 범위)
+    const r = el.getBoundingClientRect();
+    const inHeader = !!el.closest("header, nav, #masthead, .site-header");
+    if (inHeader && r.width > 0 && r.height > 0 && r.width <= 220 && r.height <= 120) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // 링크/사이즈 휴리스틱까지 포함한 최종 판별
 function isLikelyAvatar(el: Element): boolean {
+
+  if (isLogo(el)) return true;
+
   if (el.closest(PROFILE_CTX_SELECTOR)) return true;
 
   // 채널/핸들/유저 링크로 이어지는 이미지
@@ -203,6 +251,10 @@ function isLikelyAvatar(el: Element): boolean {
     if (el.naturalWidth && el.naturalHeight && Math.max(el.naturalWidth, el.naturalHeight) <= 160) return true;
   }
   return false;
+}
+
+function shouldSkipByAttr(el: Element): boolean {
+  return el.hasAttribute("data-cv-skip-overlay");
 }
 
 
@@ -232,7 +284,10 @@ function isProfileContext(el: Element): boolean {
 
 function scan(root: ParentNode = document) {
   root.querySelectorAll<HTMLImageElement>(IMG_SELECTORS.join(","))
-    .forEach((img) => { if (!isLikelyAvatar(img)) watchImage(img); });
+    .forEach((img) => {
+      if (shouldSkipByAttr(img)) return;   // 🆕
+      if (!isLikelyAvatar(img) && !isLogo(img)) watchImage(img); // 🆕
+    });
 
   root.querySelectorAll<HTMLVideoElement>(VIDEO_SELECTORS.join(","))
     .forEach((v) => { if (!isHoverPreview(v)) watchVideo(v); });
