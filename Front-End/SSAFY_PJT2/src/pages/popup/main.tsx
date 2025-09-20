@@ -18,7 +18,7 @@ function Popup() {
   useEffect(() => {
     (async () => {
       try {
-        await initSettings(); // ✅ 동기화 병합
+        await initSettings(); 
         const settings = await getSettings();
         setIsOverallOn(settings.serviceEnabled !== false);
       } catch (error) {
@@ -34,7 +34,7 @@ function Popup() {
     setIsOverallOn(newState);
 
     try {
-      // ✅ utils 통해 저장 (serviceEnabled 사용)
+      // utils 통해 저장 (serviceEnabled 사용)
       await updateSettings({ serviceEnabled: newState });
       console.log('전체 ON/OFF(serviceEnabled) 저장:', newState);
     } catch (error) {
@@ -43,15 +43,17 @@ function Popup() {
   };
 
   return (
-    // ✅ 네가 만든 레이아웃/클래스 그대로 유지
-    <div className="w-full h-full bg-white p-4 flex flex-col relative">
+    <div className="w-full h-full bg-white p-4 flex flex-col relative min-h-[250px]">
       {/* 설정 버튼 */}
       <button
         onClick={handleSettingsClick}
-        className="absolute top-2 right-4 p-1 z-10"
+        className="absolute top-2 right-2 p-1 z-10"
       >
         <Cog6ToothIcon className="w-6 h-6 text-gray-600" />
       </button>
+
+      {/* 상단 여백 */}
+      <div className="h-3"></div>
 
       {/* 로고 */}
       <div className="flex justify-center items-center mb-2">

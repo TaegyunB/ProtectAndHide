@@ -19,7 +19,7 @@ const FilteringPage: React.FC = () => {
           className={`text-lg font-semibold pb-2 transition-colors ${
             activeTab === 'image'
               ? `text-${theme.myBlack} border-b-4 border-${theme.myMidGrey}`
-              : `text-${theme.myBlack} hover:text-${theme.myGrey}`
+              : `text-${theme.myGrey} hover:text-${theme.myBlack}`
           }`}
         >
           이미지 설정
@@ -29,7 +29,7 @@ const FilteringPage: React.FC = () => {
           className={`text-lg font-semibold pb-2 transition-colors ${
             activeTab === 'text'
               ? `text-${theme.myBlack} border-b-4 border-${theme.myMidGrey}`
-              : `text-${theme.myBlack} hover:text-${theme.myGrey}`
+              : `text-${theme.myGrey} hover:text-${theme.myBlack}`
           }`}
         >
           텍스트 설정
