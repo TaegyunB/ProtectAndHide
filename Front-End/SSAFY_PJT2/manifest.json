@@ -3,6 +3,9 @@
   "description": "test extension",
   "version": "1.0.0",
   "manifest_version": 3,
+
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw8WVlduhJpEv/3GuamqN+BMC/a7EB9bmKVCUNedWr+NLEKVKbBvMF997MTAYwpSylDl/l6HQXBzhs5lLnEfPdn+kyTPZkF2bgoX6h6K3M5N9jwWyKUnx306RGiVGBB0CwIzwUrSqx/TbhFnMfBazrwrWAGJsDR3ZKEBYWqAkUtWDUoRBXBqDDtjgefdV0Zxy+Sah/9jAsVWcU2kNe6pyZVjisbLyrhIhRUMl/VJ5IpETE44TbSY/Dhd3wedK88ot6fOr3Dj5IwlfEWk4i+ZjEf4j6j0HOec/PDrWI0FxH0JgL7KsPGyQDcNKDl2sgSp7WDkxAjDi7A9LhUMMCJDjvwIDAQAB",
+
   "action": {
     "default_popup": "src/pages/popup/popup.html"
   },
@@ -32,20 +35,21 @@
       "matches": ["<all_urls>"],
       "js": ["src/content/contentScript.ts"],
       "run_at": "document_idle",
-      "all_frames" : false
+      "all_frames": false
     }
   ],
 
   "web_accessible_resources": [
     {
-      "resources": ["src/assets/icons/logo.png",
-    "src/offscreen/offscreen.html",
-    "src/offscreen/offscreen.*"
-    ],
+      "resources": [
+        "src/assets/icons/logo.png",
+        "src/offscreen/offscreen.html",
+        "src/offscreen/offscreen.*"
+      ],
       "matches": ["<all_urls>"]
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000;"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' http://localhost:8000 ws://localhost:8000 http://127.0.0.1:8000 ws://127.0.0.1:8000 http://localhost:5173 ws://localhost:5173 http://127.0.0.1:5173 ws://127.0.0.1:5173;"
   }
 }
