@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import ToggleButton from '../../components/commons/ToggleButton';
+import SnackBar from '../../components/commons/SnackBar';
+import { useToggleChanges } from '../../hooks/useToggleChanges';
 import { theme } from '../../styles/theme';
 import {
   getSettings,
@@ -20,11 +22,20 @@ const TXT_DEFAULTS: TextFilterSettings = {
 const TextFiltering: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<TextFilterSettings>(TXT_DEFAULTS);
+  const [originalState, setOriginalState] = useState<TextFilterSettings>(TXT_DEFAULTS);
+  const { 
+    showSnackbar, 
+    addPendingChange, 
+    confirmChanges, 
+    getSnackbarMessage 
+  } = useToggleChanges();
 
   const load = useCallback(async () => {
     await initSettings();
     const s = await getSettings();
-    setState({ ...TXT_DEFAULTS, ...(s.filterText || {}) });
+    const loadedState = { ...TXT_DEFAULTS, ...(s.filterText || {}) };
+    setState(loadedState);
+    setOriginalState(loadedState);
     setLoading(false);
   }, []);
 
@@ -33,9 +44,26 @@ const TextFiltering: React.FC = () => {
       const next = { ...state, ...patch };
       setState(next);
       await updateSettings({ filterText: next });
+      setOriginalState(next);
     },
     [state],
   );
+
+  const handleToggleChange = useCallback((key: keyof TextFilterSettings) => {
+    const newValue = !state[key];
+    const newState = { ...state, [key]: newValue };
+    
+    // UI는 즉시 업데이트
+    setState(newState);
+    
+    // 스낵바에 변경사항 추가 (원래 상태와 비교)
+    addPendingChange(
+      key,
+      newValue,
+      originalState[key],
+      () => save({ [key]: newValue })
+    );
+  }, [state, originalState, addPendingChange, save]);
 
   useEffect(() => {
     load();
@@ -71,7 +99,7 @@ const TextFiltering: React.FC = () => {
           <div className="mr-8">
             <ToggleButton
               isOn={state.enabled}
-              onToggle={() => save({ enabled: !state.enabled })}
+              onToggle={() => handleToggleChange('enabled')}
             />
           </div>
         </div>
@@ -91,9 +119,7 @@ const TextFiltering: React.FC = () => {
           <div className="mr-8">
             <ToggleButton
               isOn={state.originalViewEnabled}
-              onToggle={() =>
-                save({ originalViewEnabled: !state.originalViewEnabled })
-              }
+              onToggle={() => handleToggleChange('originalViewEnabled')}
             />
           </div>
         </div>
@@ -121,14 +147,19 @@ const TextFiltering: React.FC = () => {
             <div className="ml-auto mr-2 flex items-center">
               <ToggleButton
                 isOn={state[key]}
-                onToggle={() =>
-                  save({ [key]: !state[key] } as Partial<TextFilterSettings>)
-                }
+                onToggle={() => handleToggleChange(key as keyof TextFilterSettings)}
               />
             </div>
           </div>
         ))}
       </div>
+
+      {/* 스낵바 */}
+      <SnackBar
+        isVisible={showSnackbar}
+        message={getSnackbarMessage()}
+        onConfirm={confirmChanges}
+      />
     </div>
   );
 };

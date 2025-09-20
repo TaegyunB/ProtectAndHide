@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import ToggleButton from '../../components/commons/ToggleButton';
+import SnackBar from '../../components/commons/SnackBar';
+import { useToggleChanges } from '../../hooks/useToggleChanges';
 import { theme } from '../../styles/theme';
 import {
   getSettings,
@@ -21,11 +23,20 @@ const IMG_DEFAULTS: ImageFilterSettings = {
 const ImageFiltering: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [state, setState] = useState<ImageFilterSettings>(IMG_DEFAULTS);
+  const [originalState, setOriginalState] = useState<ImageFilterSettings>(IMG_DEFAULTS);
+  const { 
+    showSnackbar, 
+    addPendingChange, 
+    confirmChanges, 
+    getSnackbarMessage 
+  } = useToggleChanges();
 
   const load = useCallback(async () => {
     await initSettings();
     const s = await getSettings();
-    setState({ ...IMG_DEFAULTS, ...(s.filterImage || {}) });
+    const loadedState = { ...IMG_DEFAULTS, ...(s.filterImage || {}) };
+    setState(loadedState);
+    setOriginalState(loadedState);
     setLoading(false);
   }, []);
 
@@ -34,9 +45,26 @@ const ImageFiltering: React.FC = () => {
       const next = { ...state, ...patch };
       setState(next);
       await updateSettings({ filterImage: next });
+      setOriginalState(next);
     },
     [state],
   );
+
+  const handleToggleChange = useCallback((key: keyof ImageFilterSettings) => {
+    const newValue = !state[key];
+    const newState = { ...state, [key]: newValue };
+    
+    // UI는 즉시 업데이트
+    setState(newState);
+    
+    // 스낵바에 변경사항 추가 (원래 상태와 비교)
+    addPendingChange(
+      key,
+      newValue,
+      originalState[key],
+      () => save({ [key]: newValue })
+    );
+  }, [state, originalState, addPendingChange, save]);
 
   useEffect(() => {
     load();
@@ -72,7 +100,7 @@ const ImageFiltering: React.FC = () => {
           <div className="mr-8">
             <ToggleButton
               isOn={state.enabled}
-              onToggle={() => save({ enabled: !state.enabled })}
+              onToggle={() => handleToggleChange('enabled')}
             />
           </div>
         </div>
@@ -92,9 +120,7 @@ const ImageFiltering: React.FC = () => {
           <div className="mr-8">
             <ToggleButton
               isOn={state.originalViewEnabled}
-              onToggle={() =>
-                save({ originalViewEnabled: !state.originalViewEnabled })
-              }
+              onToggle={() => handleToggleChange('originalViewEnabled')}
             />
           </div>
         </div>
@@ -123,14 +149,19 @@ const ImageFiltering: React.FC = () => {
             <div className="ml-auto mr-2 flex items-center">
               <ToggleButton
                 isOn={state[key]}
-                onToggle={() =>
-                  save({ [key]: !state[key] } as Partial<ImageFilterSettings>)
-                }
+                onToggle={() => handleToggleChange(key as keyof ImageFilterSettings)}
               />
             </div>
           </div>
         ))}
       </div>
+
+      {/* 스낵바 */}
+      <SnackBar
+        isVisible={showSnackbar}
+        message={getSnackbarMessage()}
+        onConfirm={confirmChanges}
+      />
     </div>
   );
 };
