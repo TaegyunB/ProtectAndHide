@@ -3,9 +3,9 @@ import re, time
 from typing import Callable, List, Dict, Tuple
 
 # 인용구 블록을 찾는 패턴
-# “…” / ‘…’ / "..." / '...'를 모두 포착
+# “…” / "..."를 모두 포착
 # DOTALL: 줄바꿈 포함 매칭
-QUOTE_BLOCK = re.compile(r'“.*?”|‘.*?’|".*?"|\'.*?\'', re.DOTALL)
+QUOTE_BLOCK = re.compile(r'“.*?”|".*?"', re.DOTALL)
 
 # 닫는 따옴표 직후에 붙어 있는 문장부호를 인접 토큰으로 묶을지 여부
 ATTACH_PUNCT_AFTER_QUOTE = True

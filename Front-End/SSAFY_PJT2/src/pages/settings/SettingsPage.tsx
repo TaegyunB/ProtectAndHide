@@ -1,101 +1,103 @@
+// src/pages/settings/SettingsPage.tsx
 import React, { useEffect, useState, useCallback } from 'react';
 import ToggleButton from '../../components/commons/ToggleButton';
+import SnackBar from '../../components/commons/SnackBar';
+import { useToggleChanges } from '../../hooks/useToggleChanges';
 import { theme } from '../../styles/theme';
+import {
+  getSettings,
+  updateSettings,
+  initSettings,
+  type Settings,
+} from '../../utils/settings';
 
-type Settings = {
-  showIcon?: boolean;
-  syncEnabled?: boolean;
-  filteringEnabled?: boolean;
-};
-
-const DEFAULTS: Settings = {
+const DEFAULTS: Required<Pick<Settings, 'showIcon' | 'filteringEnabled'>> = {
   showIcon: true,
-  syncEnabled: true,
   filteringEnabled: true,
 };
 
 const SettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
-  const [showIcon, setShowIcon] = useState<boolean>(DEFAULTS.showIcon!);
-  const [syncEnabled, setSyncEnabled] = useState<boolean>(
-    DEFAULTS.syncEnabled!,
-  );
+  const [showIcon, setShowIcon] = useState<boolean>(DEFAULTS.showIcon);
   const [filteringEnabled, setFilteringEnabled] = useState<boolean>(
-    DEFAULTS.filteringEnabled!,
+    DEFAULTS.filteringEnabled,
   );
+  const [originalShowIcon, setOriginalShowIcon] = useState<boolean>(DEFAULTS.showIcon);
+  const [originalFilteringEnabled, setOriginalFilteringEnabled] = useState<boolean>(
+    DEFAULTS.filteringEnabled,
+  );
+  const { 
+    showSnackbar, 
+    addPendingChange, 
+    confirmChanges, 
+    getSnackbarMessage 
+  } = useToggleChanges();
 
-  // 초기 로드
+  // 초기 로드 (동기화 병합 포함)
   useEffect(() => {
-    chrome.storage.sync.get(['settings'], (res) => {
-      const s = (res.settings as Settings) || DEFAULTS;
-      setShowIcon(s.showIcon !== false);
-      setSyncEnabled(s.syncEnabled !== false);
-      setFilteringEnabled(s.filteringEnabled !== false);
-      setLoading(false);
-    });
+    (async () => {
+      try {
+        await initSettings();
+        const s = await getSettings();
+        const loadedShowIcon = s.showIcon !== false;
+        const loadedFilteringEnabled = s.filteringEnabled !== false;
+        setShowIcon(loadedShowIcon);
+        setFilteringEnabled(loadedFilteringEnabled);
+        setOriginalShowIcon(loadedShowIcon);
+        setOriginalFilteringEnabled(loadedFilteringEnabled);
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, []);
 
-  // 자동 저장 함수
-  const saveSettings = useCallback(async (updates: Partial<Settings>) => {
-    try {
-      const { settings } = await chrome.storage.sync.get(['settings']);
-      const merged: Settings = {
-        ...(settings as Settings),
-        ...updates,
-      };
-      await chrome.storage.sync.set({ settings: merged });
-    } catch (error) {
-      console.error('설정 저장 실패:', error);
-    }
+  // 실제 저장 함수들
+  const saveFilteringEnabled = useCallback(async (value: boolean) => {
+    setFilteringEnabled(value);
+    await updateSettings({ filteringEnabled: value });
+    setOriginalFilteringEnabled(value);
   }, []);
 
-  // 동기화 토글 핸들러
-  const handleSyncToggle = useCallback(() => {
-    const newValue = !syncEnabled;
-    setSyncEnabled(newValue);
-    saveSettings({ syncEnabled: newValue });
-  }, [syncEnabled, saveSettings]);
+  const saveShowIcon = useCallback(async (value: boolean) => {
+    setShowIcon(value);
+    await updateSettings({ showIcon: value });
+    setOriginalShowIcon(value);
+  }, []);
 
   // 필터링 토글 핸들러
   const handleFilteringToggle = useCallback(() => {
-    const newValue = !filteringEnabled;
-    setFilteringEnabled(newValue);
-    saveSettings({ filteringEnabled: newValue });
-  }, [filteringEnabled, saveSettings]);
+    const next = !filteringEnabled;
+    setFilteringEnabled(next);
+    
+    addPendingChange(
+      'filteringEnabled',
+      next,
+      originalFilteringEnabled,
+      () => saveFilteringEnabled(next)
+    );
+  }, [filteringEnabled, originalFilteringEnabled, addPendingChange, saveFilteringEnabled]);
 
   // 아이콘 토글 핸들러
   const handleIconToggle = useCallback(() => {
-    const newValue = !showIcon;
-    setShowIcon(newValue);
-    saveSettings({ showIcon: newValue });
-  }, [showIcon, saveSettings]);
+    const next = !showIcon;
+    setShowIcon(next);
+    
+    addPendingChange(
+      'showIcon',
+      next,
+      originalShowIcon,
+      () => saveShowIcon(next)
+    );
+  }, [showIcon, originalShowIcon, addPendingChange, saveShowIcon]);
 
   return (
     <div>
       <h2 className="text-3xl font-bold mb-6">일반 설정</h2>
-      {/* <p className="text-my-grey mb-6">
-        확장 프로그램의 기본 설정을 관리합니다.
-      </p> */}
 
       {loading ? (
         <div>불러오는 중…</div>
       ) : (
         <div className="space-y-4">
-          {/* 동기화 설정 */}
-          <div className={`p-4 rounded-3xl bg-${theme.myBoxGrey}`}>
-            <div className="flex items-center justify-between">
-              <div className="ml-4">
-                <h3 className="text-lg font-semibold text-my-black mb-1">
-                  동기화 설정
-                </h3>
-                <p className="text-sm text-my-grey">동기화를 활성화합니다.</p>
-              </div>
-              <div className="mr-8">
-                <ToggleButton isOn={syncEnabled} onToggle={handleSyncToggle} />
-              </div>
-            </div>
-          </div>
-
           {/* 필터링 활성화 */}
           <div className={`p-4 rounded-3xl bg-${theme.myBoxGrey}`}>
             <div className="flex items-center justify-between">
@@ -136,6 +138,13 @@ const SettingsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* 스낵바 */}
+      <SnackBar
+        isVisible={showSnackbar}
+        message={getSnackbarMessage()}
+        onConfirm={confirmChanges}
+      />
     </div>
   );
 };

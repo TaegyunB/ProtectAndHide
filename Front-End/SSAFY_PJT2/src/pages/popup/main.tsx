@@ -3,6 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { Cog6ToothIcon } from '@heroicons/react/24/outline';
 import ToggleButton from '../../components/commons/ToggleButton';
 import logoImage from '../../assets/icons/logo.png';
+import {
+  getSettings,
+  updateSettings,
+  initSettings,
+} from '../../utils/settings';
 
 function Popup() {
   const [isOverallOn, setIsOverallOn] = useState(true);
@@ -11,16 +16,15 @@ function Popup() {
 
   // 설정 로드
   useEffect(() => {
-    const loadSettings = async () => {
+    (async () => {
       try {
-        const result = await chrome.storage.sync.get(['settings']);
-        const settings = result.settings || {};
-        setIsOverallOn(settings.showIcon !== false);
+        await initSettings(); 
+        const settings = await getSettings();
+        setIsOverallOn(settings.serviceEnabled !== false);
       } catch (error) {
         console.error('설정 로드 실패:', error);
       }
-    };
-    loadSettings();
+    })();
   }, []);
 
   const handleSettingsClick = () => chrome.runtime.openOptionsPage();
@@ -29,28 +33,27 @@ function Popup() {
     const newState = !isOverallOn;
     setIsOverallOn(newState);
 
-    // Chrome storage에 설정 저장
     try {
-      const result = await chrome.storage.sync.get(['settings']);
-      const settings = result.settings || {};
-      settings.showIcon = newState;
-      await chrome.storage.sync.set({ settings });
-      console.log('전체 ON/OFF 설정 저장:', newState);
+      // utils 통해 저장 (serviceEnabled 사용)
+      await updateSettings({ serviceEnabled: newState });
+      console.log('전체 ON/OFF(serviceEnabled) 저장:', newState);
     } catch (error) {
       console.error('설정 저장 실패:', error);
     }
   };
 
   return (
-    // 고정폭/고정높이 대신 w-full h-full
-    <div className="w-full h-full bg-white p-4 flex flex-col relative">
+    <div className="w-full h-full bg-white p-4 flex flex-col relative min-h-[250px]">
       {/* 설정 버튼 */}
       <button
         onClick={handleSettingsClick}
-        className="absolute top-2 right-4 p-1 z-10"
+        className="absolute top-2 right-2 p-1 z-10"
       >
         <Cog6ToothIcon className="w-6 h-6 text-gray-600" />
       </button>
+
+      {/* 상단 여백 */}
+      <div className="h-3"></div>
 
       {/* 로고 */}
       <div className="flex justify-center items-center mb-2">
@@ -65,7 +68,7 @@ function Popup() {
         <ToggleButton isOn={isOverallOn} onToggle={handleOverallToggle} />
       </div>
 
-      {/* 통계 박스들 : 부모를 grid로 중앙정렬 */}
+      {/* 통계 박스들 */}
       <div className="flex-1 grid place-items-center">
         <div className="flex gap-4">
           <div className="w-32 bg-light-grey rounded-lg p-4 text-center">
