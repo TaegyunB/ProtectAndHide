@@ -1,35 +1,16 @@
 package backend.SSAFY_PTJ2.global;
 
-import com.corundumstudio.socketio.SocketIOServer;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.CommandLineRunner;
-import org.springframework.stereotype.Component;
-
 /**
- * Socket.IO 서버 자동 시작 컴포넌트
- * 애플리케이션 시작 시 Socket.IO 서버를 자동으로 시작
+ * @deprecated
+ * 이 클래스는 더 이상 사용되지 않습니다.
+ * Socket.IO 서버 시작 로직이 infrastructure.websocket.SocketIOServerManager로 이동되었습니다.
+ *
+ * 새로운 구조:
+ * - SocketIOServerManager: 서버 생명주기 관리
+ * - 카테고리별 핸들러들: @PostConstruct에서 이벤트 리스너 등록
+ * - 서버 시작: 모든 핸들러 등록 후 SocketIOServerManager에서 시작
  */
-@Slf4j
-@Component
-@RequiredArgsConstructor
-public class SocketIOServerRunner implements CommandLineRunner {
-
-    private final SocketIOServer socketIOServer;
-
-    /**
-     * 애플리케이션 시작 시 Socket.IO 서버 시작
-     */
-    @Override
-    public void run(String... args) throws Exception {
-        log.info("Socket.IO 서버를 시작합니다...");
-
-        // Socket.IO 서버는 MessageSocketHandler에서 시작되므로
-        // 여기서는 서버 상태만 확인
-        if (socketIOServer != null) {
-            log.info("Socket.IO 서버 설정 완료");
-            log.info("Host: {}", socketIOServer.getConfiguration().getHostname());
-            log.info("Port: {}", socketIOServer.getConfiguration().getPort());
-        }
-    }
+public class SocketIOServerRunner {
+    // 이 클래스는 제거 예정입니다.
+    // infrastructure.websocket.SocketIOServerManager를 사용해주세요.
 }
