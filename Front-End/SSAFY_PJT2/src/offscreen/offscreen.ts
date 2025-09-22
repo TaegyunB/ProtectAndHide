@@ -6,7 +6,16 @@ import { websocket } from "./ws/socket";
 // import { WS_TOPICS } from "./ws/events";
 // import { handleServerMessage } from "./ws/handlers";
 
+declare global {
+  interface Window {
+    sio: import("socket.io-client").Socket;
+    sioPing: (note?: string) => void;
+  }
+}
 
+window.sio = websocket;
+window.sioPing = (note = "manual") => websocket.emit("ping", { note, t: Date.now() });
+websocket.on("pong", (d) => console.log("[OFF] PONG", d));
 
 // ---- Offscreen: maintain WS & relay batches + ping/pong ----
 console.log("[OFF] loaded");
