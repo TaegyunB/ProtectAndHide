@@ -46,20 +46,32 @@ Socket.IO 응답 전송
 - `infrastructure/ai/ImageAIClient.java`
 - `infrastructure/ai/TextAIClient.java`
 - `test/infrastructure/ai/ImageAIClientTest.java`
-e- `test/infrastructure/ai/TextAIClientTest.java`
+- `test/infrastructure/ai/TextAIClientTest.java`
+- `domain/imagefilter/dto/ImageAIRequest.java`
+- `domain/imagefilter/dto/ImageAIResponse.java`
+- `domain/textfilter/dto/TextAIRequest.java`
+- `domain/textfilter/dto/TextAIResponse.java`
+- `domain/imagefilter/converter/ImageAnalysisConverter.java`
+- `domain/textfilter/converter/TextAnalysisConverter.java`
+- `infrastructure/ai/converter/ImageAnalysisConverterImpl.java`
+- `infrastructure/ai/converter/TextAnalysisConverterImpl.java`
 
 **🎯 핵심 구현 사항:**
 1. HTTP 클라이언트 설정 (RestTemplate/WebClient)
-2. **배치 이미지/텍스트 데이터 최적화 전송**
-   - ImageProcessingRequest: imageDataList의 모든 이미지를 배치 API로 전송
-   - TextProcessingRequest: textDataList의 모든 텍스트를 배치 API로 전송
-3. 타임아웃 및 재시도 로직
-4. AI 컨테이너 헬스체크
-5. 에러 처리 및 예외 매핑
+2. **외부 AI 컨테이너 통신 DTO 구현**
+   - 이미지: Form-data 배치 전송 (/predict/batch)
+   - 텍스트: JSON 배치 전송 (/filter_page)
+3. **AI 응답을 AnalysisResult로 변환**
+   - 혐오 카테고리 표준화 (CR→CRIME, IN→INSULT 등)
+   - 배치 분석 결과를 통합 AnalysisResult로 변환
+4. 타임아웃 및 재시도 로직
+5. AI 컨테이너 헬스체크
+6. 에러 처리 및 예외 매핑
 
 **🧪 테스트 전략:**
 - WireMock으로 AI 컨테이너 Mock
 - 타임아웃, 재시도, 배치 처리 테스트
+- 응답 변환 로직 단위 테스트
 
 ---
 
@@ -69,18 +81,14 @@ e- `test/infrastructure/ai/TextAIClientTest.java`
 - `test/application/scheduler/SynchronousProcessingSchedulerTest.java`
 
 **🎯 핵심 구현 사항:**
-1. **이미지/텍스트 분리된 PriorityQueue 관리**
-   - imageQueue: 이미지 AI 컨테이너 전용 큐
-   - textQueue: 텍스트 AI 컨테이너 전용 큐
+1. PriorityQueue 기반 요청 스케줄링
 2. 뷰포트 컨텐츠 우선순위 알고리즘
-3. **AI 컨테이너별 독립적인 ReentrantLock 관리**
-   - imageAILock, textAILock 분리 운영
+3. AI 컨테이너별 ReentrantLock 관리
 4. 처리 시간 모니터링 및 통계
 5. 요청 취소 및 타임아웃 처리
 
 **🧪 테스트 전략:**
 - 멀티스레드 동시성 테스트
-- 이미지/텍스트 분리된 큐 및 락 독립성 테스트
 - 우선순위 큐 정렬 테스트
 - 락 데드락 방지 테스트
 
@@ -91,17 +99,15 @@ e- `test/infrastructure/ai/TextAIClientTest.java`
 - `adapter/api/socketio/ImageFilterHandler.java` (리팩토링)
 - `adapter/api/socketio/TextFilterHandler.java` (리팩토링)
 - `application/usecase/PreProcessingUseCase.java`
-- `application/usecase/PreProcessingUseCaseImpl.java`
 - `application/usecase/PostProcessingUseCase.java`
-- `application/usecase/PostProcessingUseCaseImpl.java`
 - `application/ProcessingOrchestrator.java`
 
 **🎯 핵심 구현 사항:**
-1. **Socket.IO 핸들러 배치 처리 변경**
-   - 이미지/텍스트 배열을 배치로 처리
+1. Socket.IO 핸들러 동기 처리 변경
 2. 처리 전/후 유즈케이스 구현
-3. 클라이언트 응답 형식 변환
-4. 통합 테스트 및 E2E 테스트
+3. 전체 플로우 오케스트레이션
+4. 클라이언트 응답 형식 변환
+5. 통합 테스트 및 E2E 테스트
 
 **🧪 테스트 전략:**
 - 모든 의존성 Mock 테스트
