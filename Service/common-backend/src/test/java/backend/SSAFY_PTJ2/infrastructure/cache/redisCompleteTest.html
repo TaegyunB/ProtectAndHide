@@ -2,21 +2,11 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>필터 설정 테스트 (이미지 + 텍스트)</title>
+    <title>통합 설정 테스트</title>
     <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
-    <style>
-        .filter-section {
-            display: inline-block;
-            vertical-align: top;
-            margin: 20px;
-            padding: 15px;
-            border: 1px solid #ddd;
-            border-radius: 5px;
-        }
-    </style>
 </head>
 <body>
-    <h1>필터 설정 테스트</h1>
+    <h1>통합 설정 테스트</h1>
     
     <div>
         <h3>연결 상태: <span id="status">연결 안됨</span></h3>
@@ -24,33 +14,7 @@
         <button onclick="disconnect()">연결 해제</button>
     </div>
     
-    <div>
-        <div class="filter-section">
-            <h3>이미지 필터</h3>
-            <label><input type="checkbox" class="image-filter" value="CR"> CR (범죄)</label><br>
-            <label><input type="checkbox" class="image-filter" value="AC"> AC (성인)</label><br>
-            <label><input type="checkbox" class="image-filter" value="HO"> HO (공포)</label><br>
-            <label><input type="checkbox" class="image-filter" value="BL"> BL (혈액)</label><br>
-            <label><input type="checkbox" class="image-filter" value="SE"> SE (선정)</label><br>
-            <button onclick="sendImageFilterSettings()">이미지 필터 전송</button>
-        </div>
-        
-        <div class="filter-section">
-            <h3>텍스트 필터</h3>
-            <label><input type="checkbox" class="text-filter" value="IN"> IN (욕설)</label><br>
-            <label><input type="checkbox" class="text-filter" value="VI"> VI (폭력)</label><br>
-            <label><input type="checkbox" class="text-filter" value="SE"> SE (성적)</label><br>
-            <label><input type="checkbox" class="text-filter" value="AD"> AD (광고)</label><br>
-            <label><input type="checkbox" class="text-filter" value="PO"> PO (정치)</label><br>
-            <button onclick="sendTextFilterSettings()">텍스트 필터 전송</button>
-        </div>
-    </div>
-    
-    <div style="margin-top: 20px;">
-        <button onclick="sendAllFilters()" style="font-size: 16px; padding: 10px 20px;">
-            모든 필터 한 번에 전송
-        </button>
-    </div>
+    <button onclick="sendSettings()">설정 전송</button>
     
     <div>
         <h3>로그</h3>
@@ -80,16 +44,12 @@
                 log('❌ 연결 종료');
             });
             
+            socket.on('settings-saved', (response) => {
+                log('✅ 설정 저장 완료: ' + JSON.stringify(response));
+            });
+            
             socket.on('error', (error) => {
                 log('❌ 에러: ' + JSON.stringify(error));
-            });
-            
-            socket.on('image-filter-settings-saved', (response) => {
-                log('✅ 이미지 필터 저장 완료: ' + JSON.stringify(response));
-            });
-            
-            socket.on('text-filter-settings-saved', (response) => {
-                log('✅ 텍스트 필터 저장 완료: ' + JSON.stringify(response));
             });
         }
 
@@ -100,39 +60,34 @@
             }
         }
 
-        function sendImageFilterSettings() {
+        function sendSettings() {
             if (!socket || !socket.connected) {
                 alert('Socket.IO가 연결되지 않았습니다!');
                 return;
             }
             
-            const checkboxes = document.querySelectorAll('.image-filter:checked');
-            const enabledFilters = Array.from(checkboxes).map(cb => cb.value);
+            const settings = {
+                "type": "settingsDoc",
+                "settings": {
+                    "serviceEnabled": true,
+                    "showIcon": true,
+                    "filteringEnabled": true,
+                    "filterImage": {
+                        "enabled": true,
+                        "categories": ["CRIME", "HORROR"]
+                    },
+                    "filterText": {
+                        "enabled": true,
+                        "categories": ["POLITICS"]
+                    }
+                },
+                "__meta": {
+                    "updatedAt": new Date().toISOString()
+                }
+            };
             
-            const data = { enabledFilters };
-            
-            log('📤 [이미지] 전송: ' + JSON.stringify(data));
-            socket.emit('image-filter-settings', data);
-        }
-
-        function sendTextFilterSettings() {
-            if (!socket || !socket.connected) {
-                alert('Socket.IO가 연결되지 않았습니다!');
-                return;
-            }
-            
-            const checkboxes = document.querySelectorAll('.text-filter:checked');
-            const enabledFilters = Array.from(checkboxes).map(cb => cb.value);
-            
-            const data = { enabledFilters };
-            
-            log('📤 [텍스트] 전송: ' + JSON.stringify(data));
-            socket.emit('text-filter-settings', data);
-        }
-
-        function sendAllFilters() {
-            sendImageFilterSettings();
-            sendTextFilterSettings();
+            log('📤 전송: ' + JSON.stringify(settings, null, 2));
+            socket.emit('user-settings', settings);
         }
     </script>
 </body>

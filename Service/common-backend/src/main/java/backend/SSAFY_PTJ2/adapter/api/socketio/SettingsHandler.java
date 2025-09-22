@@ -1,5 +1,6 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
+import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
 import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
@@ -7,6 +8,8 @@ import backend.SSAFY_PTJ2.global.response.exception.GeneralException;
 import backend.SSAFY_PTJ2.global.response.status.ErrorStatus;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.DataListener;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,13 +34,12 @@ public class SettingsHandler {
 
     private final SocketIOServer socketIOServer;
     private final SessionFilterService sessionFilterService;
+    private final ObjectMapper objectMapper;
 
     @PostConstruct
     public void registerEventListeners() {
         registerUserSettingsListener();
         registerSettingsUpdateListener();
-        registerImageFilterSettingsListener();
-        registerTextFilterSettingsListener();
     }
 
     /**
@@ -46,29 +48,41 @@ public class SettingsHandler {
      */
     private void registerUserSettingsListener() {
         DataListener<Object> onUserSettings = (client, data, ackSender) -> {
-            log.info("사용자 설정 수신: {} from {}", data, client.getSessionId());
+            String sessionId = client.getSessionId().toString();
+            log.info("사용자 설정 수신: {} from {}", sessionId);
+
             try {
-                // TODO: 사용자 설정 검증 및 저장 로직
-                // - 설정 값 유효성 검증
-                // - 사용자별 설정 저장
-                // - 세션에 설정 정보 캐싱
+                // Jackson으로 자동 변환
+                UserSettingsDto dto = objectMapper.convertValue(data, UserSettingsDto.class);
 
-                validateUserSettings(data);
+                // 이미지 필터 저장
+                if (dto.getSettings().getFilterImage() != null
+                        && dto.getSettings().getFilterImage().getCategories() != null) {
 
-                // 설정 저장 처리
-                processUserSettings(client.getSessionId().toString(), data);
+                    Set<ImageLabels> imageFilters = new HashSet<>(
+                            dto.getSettings().getFilterImage().getCategories()
+                    );
+                    sessionFilterService.saveImageFilterSettings(sessionId, imageFilters);
+                }
 
-                // settings-updated 응답 전송
-                client.sendEvent("settings-updated", createSuccessResponse("사용자 설정이 성공적으로 저장되었습니다."));
+                // 텍스트 필터 저장
+                if (dto.getSettings().getFilterText() != null
+                        && dto.getSettings().getFilterText().getCategories() != null) {
 
-                log.info("사용자 설정 처리 완료: {}", client.getSessionId());
+                    Set<TextLabels> textFilters = new HashSet<>(
+                            dto.getSettings().getFilterText().getCategories()
+                    );
+                    sessionFilterService.saveTextFilterSettings(sessionId, textFilters);
+                }
 
-            } catch (ValidationException e) {
-                log.warn("사용자 설정 검증 실패: {}", e.getMessage());
-                client.sendEvent("error", createErrorResponse(e.getErrorCode(), e.getMessage()));
+                log.info("사용자 설정 저장 완료: {}", sessionId);
+
+                // settings-saved 응답 전송
+                client.sendEvent("settings-saved", createSuccessResponse("사용자 설정이 성공적으로 저장되었습니다."));
+
             } catch (Exception e) {
                 log.error("사용자 설정 처리 중 오류 발생: {}", e.getMessage(), e);
-                client.sendEvent("error", createErrorResponse("SV101", "외부서비스 연결 실패"));
+                client.sendEvent("error", createErrorResponse("SV101", "설정 저장 실패"));
             }
         };
 
@@ -203,91 +217,6 @@ public class SettingsHandler {
         public String getErrorCode() {
             return errorCode;
         }
-    }
-
-    /**
-     * 이미지 필터링 설정 정보 저장 핸들러
-     */
-    private void registerImageFilterSettingsListener() {
-        DataListener<Object> onImageFilterSettings = (client, data, ackSender) -> {
-            log.info("이미지 필터 설정 수신: {} from {}", data, client.getSessionId());
-
-            try {
-                Map<String, Object> settingsData = (Map<String, Object>) data;
-                Object filtersObj = settingsData.get("enabledFilters");
-
-                // 안전한 타입 변환
-                List<String> enabledFiltersStr;
-                if (filtersObj instanceof List) {
-                    enabledFiltersStr = (List<String>) filtersObj;
-                } else {
-                    throw new IllegalArgumentException("enabledFilters must be an array");
-                }
-
-                Set<ImageLabels> enabledFilters = enabledFiltersStr.stream()
-                        .map(ImageLabels::valueOf)
-                        .collect(Collectors.toSet());
-
-                sessionFilterService.saveImageFilterSettings(
-                        client.getSessionId().toString(),
-                        enabledFilters
-                );
-
-                log.info("✅ 필터 저장 완료: session={}, filters={}",
-                        client.getSessionId(), enabledFilters);
-
-            } catch (IllegalArgumentException e) {
-                log.warn("유효하지 않은 필터 값: {}", e.getMessage());
-                throw new GeneralException(ErrorStatus.INVALID_JSON_FORMAT);
-            } catch (Exception e) {
-                log.error("필터 설정 저장 실패", e);
-                throw new GeneralException(ErrorStatus.EXTERNAL_SERVICE_FAILED, e);
-            }
-        };
-        socketIOServer.addEventListener("image-filter-settings", Object.class, onImageFilterSettings);
-    }
-
-    /**
-     * 텍스트 필터링 설정 정보 저장 핸들러
-     */
-    private void registerTextFilterSettingsListener() {
-        DataListener<Object> onTextFilterSettings = (client, data, ackSender) -> {
-            log.info("텍스트 필터 설정 수신: {} from {}", data, client.getSessionId());
-
-            try {
-                Map<String, Object> settingsData = (Map<String, Object>) data;
-                Object filtersObj = settingsData.get("enabledFilters");
-
-                List<String> enabledFiltersStr;
-                if (filtersObj instanceof List) {
-                    enabledFiltersStr = (List<String>) filtersObj;
-                } else {
-                    throw new IllegalArgumentException("enabledFilters must be an array");
-                }
-
-                // String → TextLabels 변환
-                List<TextLabels> enabledFilters = enabledFiltersStr.stream()
-                        .map(TextLabels::valueOf)
-                        .toList();
-
-                sessionFilterService.saveTextFilterSettings(
-                        client.getSessionId().toString(),
-                        enabledFilters
-                );
-
-                log.info("✅ 텍스트 필터 저장 완료: session={}, filters={}",
-                        client.getSessionId(), enabledFilters);
-
-            } catch (IllegalArgumentException e) {
-                log.warn("유효하지 않은 텍스트 필터 값: {}", e.getMessage());
-                throw new GeneralException(ErrorStatus.INVALID_JSON_FORMAT);
-            } catch (Exception e) {
-                log.error("텍스트 필터 설정 저장 실패", e);
-                throw new GeneralException(ErrorStatus.EXTERNAL_SERVICE_FAILED, e);
-            }
-        };
-
-        socketIOServer.addEventListener("text-filter-settings", Object.class, onTextFilterSettings);
     }
 
 }

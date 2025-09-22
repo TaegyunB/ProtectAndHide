@@ -89,7 +89,7 @@ public class SessionFilterService {
 
     // ==================== 텍스트 필터 ====================
 
-    public void saveTextFilterSettings(String sessionId, List<TextLabels> enabledFilters) {
+    public void saveTextFilterSettings(String sessionId, Set<TextLabels> enabledFilters) {
         TextFilterSettings settings = new TextFilterSettings(sessionId, enabledFilters);
 
         if (useRedis) {
@@ -126,7 +126,7 @@ public class SessionFilterService {
             return (TextFilterSettings) localValue;
         }
 
-        return new TextFilterSettings(sessionId, List.of());
+        return new TextFilterSettings(sessionId, Set.of());
     }
 
     public void deleteTextFilterSettings(String sessionId) {
