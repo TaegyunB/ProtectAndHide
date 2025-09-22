@@ -72,19 +72,27 @@ EOF
 
     stage('Health check') {
       steps {
-        sh '''
-          set -e
-          for i in {1..30}; do
-            if curl -fsS "http://localhost:${SERVICE_PORT}/health" >/dev/null; then
+        sh ''' 
+          set -eu
+          # 초기 워밍업 (모델 로딩/기동 여유)
+          sleep 3
+
+          for i in $(seq 1 60); do
+            if curl -fsS "http://localhost:${SERVICE_PORT}/health" >/dev/null 2>&1; then
               echo "✅ health ok"; exit 0
             fi
-            echo "⏳ waiting...($i)"; sleep 1
+            echo "⏳ waiting...($i)"; sleep 2
           done
-          echo "❌ health timeout"; exit 1
+
+          echo "❌ health timeout"
+          echo "---- last logs ----"
+          docker logs ${SERVICE_NAME} --tail=200 || true
+          exit 1
         '''
       }
     }
   }
+
 
   post {
     success {
