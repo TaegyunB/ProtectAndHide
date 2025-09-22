@@ -1,8 +1,16 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
 import backend.SSAFY_PTJ2.domain.common.dto.MessageDto;
+import backend.SSAFY_PTJ2.domain.imagefilter.Labels;
+import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.global.response.exception.GeneralException;
+import backend.SSAFY_PTJ2.global.response.status.ErrorStatus;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.DataListener;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -22,11 +30,13 @@ import jakarta.annotation.PostConstruct;
 public class SettingsHandler {
 
     private final SocketIOServer socketIOServer;
+    private final SessionFilterService sessionFilterService;
 
     @PostConstruct
     public void registerEventListeners() {
         registerUserSettingsListener();
         registerSettingsUpdateListener();
+        registerImageFilterSettingsListener();
     }
 
     /**
@@ -193,4 +203,47 @@ public class SettingsHandler {
             return errorCode;
         }
     }
+
+    /**
+     *
+     */
+    private void registerImageFilterSettingsListener() {
+        DataListener<Object> onImageFilterSettings = (client, data, ackSender) -> {
+            log.info("이미지 필터 설정 수신: {} from {}", data, client.getSessionId());
+
+            try {
+                Map<String, Object> settingsData = (Map<String, Object>) data;
+                Object filtersObj = settingsData.get("enabledFilters");
+
+                // 안전한 타입 변환
+                List<String> enabledFiltersStr;
+                if (filtersObj instanceof List) {
+                    enabledFiltersStr = (List<String>) filtersObj;
+                } else {
+                    throw new IllegalArgumentException("enabledFilters must be an array");
+                }
+
+                Set<Labels> enabledFilters = enabledFiltersStr.stream()
+                        .map(Labels::valueOf)
+                        .collect(Collectors.toSet());
+
+                sessionFilterService.saveFilterSettings(
+                        client.getSessionId().toString(),
+                        enabledFilters
+                );
+
+                log.info("✅ 필터 저장 완료: session={}, filters={}",
+                        client.getSessionId(), enabledFilters);
+
+            } catch (IllegalArgumentException e) {
+                log.warn("유효하지 않은 필터 값: {}", e.getMessage());
+                throw new GeneralException(ErrorStatus.INVALID_JSON_FORMAT);
+            } catch (Exception e) {
+                log.error("필터 설정 저장 실패", e);
+                throw new GeneralException(ErrorStatus.EXTERNAL_SERVICE_FAILED, e);
+            }
+        };
+        socketIOServer.addEventListener("image-filter-settings", Object.class, onImageFilterSettings);
+    }
+
 }
