@@ -45,27 +45,25 @@ public class ImageFilterHandler {
             log.info("이미지 분석 요청 수신 - 요청 ID: {}, 세션: {}", requestId, client.getSessionId());
 
             try {
-                // 1. 배열 데이터를 개별 ImageProcessingRequest로 변환
+                // 1. 배열 데이터를 하나의 배치 ImageProcessingRequest로 변환
                 List<Map<String, Object>> imageArray = (List<Map<String, Object>>) data;
-                List<Object> responses = new ArrayList<>();
 
-                // 2. 각 이미지마다 개별 처리
-                for (int i = 0; i < imageArray.size(); i++) {
-                    Map<String, Object> imageItem = imageArray.get(i);
-                    String individualRequestId = requestId + "_" + i;
+                ImageProcessingRequest batchRequest = convertToBatchImageProcessingRequest(
+                    imageArray, client.getSessionId().toString(), requestId);
 
-                    ImageProcessingRequest request = convertToImageProcessingRequest(
-                        imageItem, client.getSessionId().toString(), individualRequestId);
+                // 2. 배치로 한번에 처리
+                ProcessingResult result = processingOrchestrator.processSync(batchRequest);
 
-                    ProcessingResult result = processingOrchestrator.processSync(request);
-                    responses.add(convertToClientResponse(result));
-
-                    log.info("이미지 분석 완료 - 요청 ID: {}, 소요시간: {}ms",
-                        individualRequestId, result.getProcessingTimeMs());
+                // 3. 처리 결과를 ACK 응답으로 전송
+                if (result.isSuccess()) {
+                    ackSender.sendAckData(convertToClientResponse(result));
+                    log.info("배치 이미지 분석 완료 - 요청 ID: {}, 이미지 수: {}, 소요시간: {}ms",
+                        requestId, batchRequest.getImageCount(), result.getProcessingTimeMs());
+                } else {
+                    ackSender.sendAckData(createErrorResponse(result.getErrorInfo()));
+                    log.warn("배치 이미지 분석 실패 - 요청 ID: {}, 오류: {}",
+                        requestId, result.getErrorInfo().getErrorMessage());
                 }
-
-                // 3. 모든 이미지 처리 결과를 배열로 ACK 응답
-                ackSender.sendAckData(responses);
 
             } catch (Exception e) {
                 log.error("이미지 분석 핸들러 오류 - 요청 ID: {}", requestId, e);
@@ -77,39 +75,60 @@ public class ImageFilterHandler {
     }
 
     /**
-     * 개별 이미지 데이터를 ImageProcessingRequest로 변환
+     * 배열 이미지 데이터를 배치 ImageProcessingRequest로 변환
      * TODO: 개발자 D가 실제 JSON 파싱 로직 구현
      */
-    private ImageProcessingRequest convertToImageProcessingRequest(
-        Map<String, Object> imageItem, String sessionId, String requestId) {
+    private ImageProcessingRequest convertToBatchImageProcessingRequest(
+        List<Map<String, Object>> imageArray, String sessionId, String requestId) {
 
-        // TODO: 실제 데이터 파싱 및 변환 로직 구현
-        String elementId = (String) imageItem.get("elementId");
-        Object imageData = imageItem.get("imageData"); // Socket.io에서 받은 바이너리 데이터
-        String mimeType = (String) imageItem.get("mimeType");
-        Number sizeNumber = (Number) imageItem.get("size");
-        long size = sizeNumber != null ? sizeNumber.longValue() : 0L;
-        String pageUrl = (String) imageItem.get("pageUrl");
-        Map<String, Object> imageMetadata = (Map<String, Object>) imageItem.get("imageMetadata");
+        List<ImageProcessingRequest.ImageData> imageDataList = new ArrayList<>();
+        ProcessingRequest.Priority batchPriority = ProcessingRequest.Priority.NORMAL;
+        String batchPageUrl = null;
 
-        // 파일명 생성
-        String fileName = elementId + getFileExtension(mimeType);
+        // 각 이미지 데이터를 ImageData 객체로 변환
+        for (Map<String, Object> imageItem : imageArray) {
+            String elementId = (String) imageItem.get("elementId");
+            Object imageDataObj = imageItem.get("imageData");
+            String mimeType = (String) imageItem.get("mimeType");
+            Number sizeNumber = (Number) imageItem.get("size");
+            long size = sizeNumber != null ? sizeNumber.longValue() : 0L;
+            String pageUrl = (String) imageItem.get("pageUrl");
+            Map<String, Object> imageMetadata = (Map<String, Object>) imageItem.get("imageMetadata");
 
-        // 우선순위 판별 (TODO: 뷰포트 여부 확인 로직)
-        ProcessingRequest.Priority priority = determineImagePriority(imageMetadata);
+            // 첫 번째 이미지의 pageUrl을 배치 전체의 pageUrl로 사용
+            if (batchPageUrl == null) {
+                batchPageUrl = pageUrl;
+            }
+
+            // 우선순위 판별 - 하나라도 HIGH면 배치 전체를 HIGH로
+            ProcessingRequest.Priority itemPriority = determineImagePriority(imageMetadata);
+            if (itemPriority == ProcessingRequest.Priority.HIGH) {
+                batchPriority = ProcessingRequest.Priority.HIGH;
+            }
+
+            // 파일명 생성
+            String fileName = elementId + getFileExtension(mimeType);
+
+            ImageProcessingRequest.ImageData imageData = ImageProcessingRequest.ImageData.builder()
+                .data((byte[]) imageDataObj)
+                .mimeType(mimeType)
+                .fileName(fileName)
+                .size(size)
+                .elementId(elementId)
+                .metadata(imageMetadata)
+                .build();
+
+            imageDataList.add(imageData);
+        }
 
         return ImageProcessingRequest.builder()
             .requestId(requestId)
-            .priority(priority)
+            .priority(batchPriority)
             .timestamp(LocalDateTime.now())
             .sessionId(sessionId)
-            .elementId(elementId)
-            .pageUrl(pageUrl)
-            .imageData((byte[]) imageData) // 타입 안전한 바이너리 데이터
-            .mimeType(mimeType)
-            .fileName(fileName)
-            .size(size)
-            .imageMetadata(imageMetadata)
+            .elementId("batch_" + requestId) // 배치 요청임을 나타내는 elementId
+            .pageUrl(batchPageUrl)
+            .imageDataList(imageDataList)
             .build();
     }
 
