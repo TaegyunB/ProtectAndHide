@@ -26,7 +26,7 @@ def health():
 async def predict(
     request: Request,
     file: UploadFile = File(...),
-    client_id: Optional[str] = Form(None),  # ✅ 프론트가 보낸 ID(선택)
+    client_id: Optional[str] = Form(None),  # 프론트가 보낸 ID
 ):
     allowed_mime = request.app.state.ALLOWED_MIME
     img_size     = request.app.state.IMG_SIZE
@@ -57,7 +57,7 @@ async def predict(
 
     pick = apply_threshold_policy(probs, class_names, class_thresh)
 
-    # ✅ ID 에코 (없으면 filename으로 폴백)
+    # ID 에코 (없으면 filename으로 폴백)
     rid = client_id if client_id else file.filename
 
     return {
@@ -71,37 +71,60 @@ async def predict(
 @router.post("/predict/batch")
 async def predict_batch(
     request: Request,
-    files: List[UploadFile] = File(...),
-    ids: Optional[List[str]] = Form(None),  # ✅ files와 같은 순서로 반복해서 보냄
+    # 레거시 지원(옵션): files + ids 조합도 그대로 유지
+    files: Optional[List[UploadFile]] = File(None),
+    ids: Optional[List[str]] = Form(None),
 ):
     allowed_mime = request.app.state.ALLOWED_MIME
     img_size     = request.app.state.IMG_SIZE
 
-    if not files:
-        raise HTTPException(status_code=422, detail="No files given")
+    xs, id_list, filename_list = [], [], []
 
-    # ✅ ids 유효성 확인(개수/정렬)
-    if ids is not None and len(ids) != len(files):
-        raise HTTPException(status_code=422, detail=f"'ids' count ({len(ids)}) must match 'files' count ({len(files)})")
+    # 1) ✅ 새 방식: "폼의 key가 곧 ID", value는 파일 (동적 key)
+    form = await request.form()
+    for key, val in form.multi_items():
+        # 업로드 파일만 취급
+        if hasattr(val, "filename") and hasattr(val, "content_type"):
+            rid = str(key)  # key 자체를 ID로 사용
+            f: UploadFile = val
 
-    # MIME 체크
-    for f in files:
-        if f.content_type not in allowed_mime:
-            raise HTTPException(status_code=415, detail=f"Unsupported media type: {f.content_type}")
+            if f.content_type not in allowed_mime:
+                raise HTTPException(status_code=415, detail=f"Unsupported media type: {f.content_type}")
 
-    # 로드
-    xs, meta = [], []
-    for idx, f in enumerate(files):
-        raw = await f.read()
-        try:
-            x = load_and_preprocess(raw, img_size)  # (1,H,W,3)
-        except Exception as e:
-            raise HTTPException(status_code=415, detail=f"Invalid image file: {f.filename}: {e}")
-        xs.append(x)
+            raw = await f.read()
+            try:
+                x = load_and_preprocess(raw, img_size)
+            except Exception as e:
+                raise HTTPException(status_code=415, detail=f"Invalid image file: {f.filename}: {e}")
 
-        # ✅ 요청에서 받은 id를 저장(없으면 filename 폴백)
-        rid = ids[idx] if ids is not None else f.filename
-        meta.append({"id": rid, "filename": f.filename})
+            xs.append(x)
+            id_list.append(rid)
+            filename_list.append(f.filename)
+
+    # 2) 레거시 백업 경로: files + ids (동적 key로 아무것도 못 받았을 때만)
+    if not xs and files:
+        if ids is not None and len(ids) != len(files):
+            raise HTTPException(status_code=422, detail=f"'ids' count ({len(ids)}) must match 'files' count ({len(files)})")
+
+        for i, f in enumerate(files):
+            if f.content_type not in allowed_mime:
+                raise HTTPException(status_code=415, detail=f"Unsupported media type: {f.content_type}")
+            raw = await f.read()
+            try:
+                x = load_and_preprocess(raw, img_size)
+            except Exception as e:
+                raise HTTPException(status_code=415, detail=f"Invalid image file: {f.filename}: {e}")
+            xs.append(x)
+            rid = ids[i] if ids is not None else f.filename  # 폴백
+            id_list.append(rid)
+            filename_list.append(f.filename)
+
+    if not xs:
+        raise HTTPException(status_code=422, detail="No image files found in form-data.")
+
+    # ID 중복 방지
+    if len(set(id_list)) != len(id_list):
+        raise HTTPException(status_code=422, detail="Duplicate IDs (form keys) are not allowed.")
 
     X = np.concatenate(xs, axis=0)  # (B,H,W,3)
 
@@ -118,14 +141,37 @@ async def predict_batch(
 
     probs = softmax_np(logits.astype(float))  # (B,C)
 
+    # 위험/안전 통계 집계
+    risk_set = {c for c in class_names if c.lower() != "normal"}
+
     results = []
+    by_id = {}
+    processed_cnt = 0
+    skipped_cnt = 0
+
     for i in range(probs.shape[0]):
         pick = apply_threshold_policy(probs[i], class_names, class_thresh)
-        results.append({
-            "id": meta[i]["id"],            # ✅ 프론트가 준 ID 그대로 반환
-            "filename": meta[i]["filename"],# 참고용
+        item = {
+            "id": id_list[i],               # ← 프론트가 준 key 그대로
+            "filename": filename_list[i],   # 참고용
             "label": pick["label"],
             "prob": float(pick["prob"]),
-        })
+        }
+        results.append(item)
+        by_id[id_list[i]] = {
+            "filename": filename_list[i],
+            "label": item["label"],
+            "prob": item["prob"],
+        }
+        if item["label"] in risk_set:
+            processed_cnt += 1     # 가릴 이미지 개수
+        else:
+            skipped_cnt += 1       # 안 가리는 이미지 개수
 
-    return {"results": results}
+    return {
+        "results": results,        # [{ id, filename, label, prob }, ...]
+        "imageCount": {                # 요약 카운트
+            "processedImages": processed_cnt,
+            "skippedImages": skipped_cnt
+        }
+    }
