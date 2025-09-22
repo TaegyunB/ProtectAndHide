@@ -1,0 +1,30 @@
+# Socket.IO 및 Docker 통신 설정
+server:
+  port: 8080
+
+# Socket.IO 서버 설정
+socketio:
+  server:
+    host: localhost
+    port: 9092
+
+# Docker FastAPI 컨테이너 설정
+docker:
+  fastapi:
+    base-url: http://localhost:8000
+
+# 로깅 설정
+logging:
+  level:
+    backend.SSAFY_PTJ2: DEBUG
+    com.corundumstudio.socketio: INFO
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+# 스프링 설정
+spring:
+  application:
+    name: common-backend
+  profiles:
+    active: local
