@@ -6,6 +6,40 @@ import { websocket } from "./ws/socket";
 // import { WS_TOPICS } from "./ws/events";
 // import { handleServerMessage } from "./ws/handlers";
 
+
+// offscreen.ts
+
+function byteSizeOf(obj: any) {
+  try { return new Blob([JSON.stringify(obj)]).size; }
+  catch { return JSON.stringify(obj).length; }
+}
+
+const MAX_TEXT_LEN = 10_000;        // 서버 기본과 맞춤
+const MAX_CHUNK_BYTES = 300_000;    // 300KB 근처로 안전하게
+
+function chunkItems(items: any[]) {
+  const chunks: any[][] = [];
+  let buf: any[] = [];
+  let bytes = 0;
+
+  for (const raw of items) {
+    const trimmed = { ...raw, text: (raw?.text || "").slice(0, MAX_TEXT_LEN) };
+    const addBytes = byteSizeOf({ items: [trimmed] });
+
+    if (bytes + addBytes > MAX_CHUNK_BYTES && buf.length) {
+      chunks.push(buf);
+      buf = [];
+      bytes = 0;
+    }
+    buf.push(trimmed);
+    bytes += addBytes;
+  }
+  if (buf.length) chunks.push(buf);
+  return chunks;
+}
+
+
+
 declare global {
   interface Window {
     sio: import("socket.io-client").Socket;
@@ -15,7 +49,7 @@ declare global {
 
 window.sio = websocket;
 window.sioPing = (note = "manual") => websocket.emit("ping", { note, t: Date.now() });
-websocket.on("pong", (d) => console.log("[OFF] PONG", d));
+// websocket.on("pong", (d) => console.log("[OFF] PONG", d));
 
 // ---- Offscreen: maintain WS & relay batches + ping/pong ----
 console.log("[OFF] loaded");
@@ -37,7 +71,7 @@ function relayToBG(topic: IpcEnvelope["topic"], data: unknown, tabId?: number) {
  * - content에서 올라온 배치(reqId 포함)가 어느 탭에서 온 건지 기억
  * - 서버 decisions 응답에 reqId가 그대로 오므로, 그걸로 역매핑해서 해당 탭으로만 전달
  */
-const reqTab = new Map<string, number>();
+// const reqTab = new Map<string, number>();
 
 // ---------- Socket.IO wiring (emit/on) ----------
 websocket.on("connect", () => {
@@ -52,31 +86,98 @@ websocket.on("reconnect", (n) => {
 
 // 서버 → 오프스크린 → BG
 websocket.on("pong", (d: any) => {
+  console.log("[OFF] PONG", d);
   relayToBG("OFFSCREEN:PONG", d);
 });
 websocket.on("config", (cfg: any) => {
   relayToBG("OFFSCREEN:CONFIG", cfg);
 });
+
+type Track = { tabId: number; expected: number; got: number };
+const reqTrack = new Map<string, Track>();
+
 websocket.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
   let tabId: number | undefined = undefined;
-  if (payload?.reqId && reqTab.has(payload.reqId)) {
-    tabId = reqTab.get(payload.reqId);
-    reqTab.delete(payload.reqId); // 메모리 정리
+
+  if (payload?.reqId && reqTrack.has(payload.reqId)) {
+    const t = reqTrack.get(payload.reqId)!;
+    tabId = t.tabId;
+    t.got += 1;
+    if (t.got >= t.expected) {
+      reqTrack.delete(payload.reqId); // 모든 파트 처리 완료 후 정리
+    } else {
+      reqTrack.set(payload.reqId, t); // 아직 남음
+    }
   }
+
   console.log(`[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${payload?.reqId}`);
   relayToBG("OFFSCREEN:DECISIONS", payload, tabId);
 });
 
 // BG(=content에서 올라온 배치) → 서버로 전달
+
+// BG(=content에서 올라온 배치) → 서버로 전달
 port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
-  if (msg.topic === "CONTENT:TEXT_BATCH") {
-    const batch = msg.data as TextBatchPayload;
-    if (msg.tabId != null && batch?.reqId) {
-      reqTab.set(batch.reqId, msg.tabId);
-    }
-    websocket.emit("analyze_text", batch); // ← 여기서 socket.emit 사용
+  if (msg.topic !== "CONTENT:TEXT_BATCH") return;
+
+  const batch = msg.data as TextBatchPayload;
+  const items = batch.items ?? [];
+  if (!items.length) return;
+
+  // 1) 쪼개기
+  const chunks = chunkItems(items);
+  const expected = Math.max(1, chunks.length);
+
+  // 2) 전송 전에 reqId→탭 매핑 등록 (레이스 방지)
+  if (msg.tabId != null && batch.reqId) {
+    reqTrack.set(batch.reqId, { tabId: msg.tabId, expected, got: 0 });
+  }
+
+  console.log(
+    `[OFF] batching reqId=${batch.reqId} items=${items.length} chunks=${expected}`
+  );
+
+  // 3) 각 파트 전송 (한 번만!)
+  for (let i = 0; i < chunks.length; i++) {
+    const part = { ...batch, items: chunks[i], partIndex: i, partTotal: expected };
+    console.log(
+      `[OFF] → analyze_text emit: part ${i + 1}/${expected}, items=${chunks[i].length}`
+    );
+    // ACK 콜백으로 서버가 받은 걸 확인
+    websocket.emit("analyze_text", part, (ack: any) => {
+      console.log("[OFF] analyze_text ACK:", i, ack);
+    });
   }
 });
+
+
+// port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
+//   if (msg.topic === "CONTENT:TEXT_BATCH") {
+
+//     const batch = msg.data as TextBatchPayload;
+//     const items = batch.items ?? [];
+//     console.log(`[OFF] batching items=${batch.items?.length ?? 0} reqId=${batch.reqId}`);
+    
+//     if (!items.length) return;
+
+//     const chunks = chunkItems(batch.items ?? []);
+//     for (let i = 0; i < chunks.length; i++) {
+//       const part = { ...batch, items: chunks[i], partIndex: i, partTotal: chunks.length };
+//       console.log(`[OFF] → analyze_text emit: part ${i+1}/${chunks.length}, items=${chunks[i].length}`);
+//       websocket.emit("analyze_text", part);
+//     }
+    
+//     if (msg.tabId != null && batch?.reqId) {
+//       reqTrack.set(batch.reqId, { tabId: msg.tabId, expected: Math.max(1, chunks.length), got: 0 });
+//     }
+
+//       for (let i = 0; i < chunks.length; i++) {
+//     const part = { ...batch, items: chunks[i], partIndex: i, partTotal: chunks.length };
+//     console.log(`[OFF] → analyze_text emit: part ${i + 1}/${chunks.length}, items=${chunks[i].length}`);
+//     }
+
+//   }
+// });
 
 // 필요하면 호출해서 핑 보낼 수 있음
 export function ping() {
@@ -87,193 +188,3 @@ export function ping() {
 port.onDisconnect.addListener(() => {
   console.warn("[OFF] BG port disconnected");
 });
-
-// const client = new WSClient();
-
-// function relayToBG(topic: string, data: unknown) {
-//   const envelop: IpcEnvelope = { topic: topic as any, data };
-//   port.postMessage(envelop);
-// }
-
-// client.on((msg) => handleServerMessage(msg, relayToBG));
-// client.connect();
-
-// port.onMessage.addListener((msg: IpcEnvelope) => {
-//   // content -> BG -> offscreen 라우팅된 배치
-//   if (msg.topic === IPC_TOPICS.TEXT_BATCH) {
-//     const batch = msg.data as TextBatchPayload;
-//     client.send({
-//       type: WS_TOPICS.ANALYZE_TEXT,
-//       payload: batch,
-//       reqId: batch.reqId,
-//     });
-//   }
-// });
-
-
-// // ===== WS 설정 =====
-// const WS_URL = "ws://127.0.0.1:8000/ws/test/"; // dev
-// let ws: WebSocket | null = null;
-
-// // ===== 배치 전송 큐 =====
-// type ObsBatch = { _fromTabId: number; pageUrl: string; items: any[] };
-// const queue: ObsBatch[] = [];
-// let inflight = 0;
-
-// // ===== 지수 백오프 + 지터 =====
-// let baseDelay = 500;               // 0.5s
-// const maxDelay = 30_000;           // 30s
-// let curDelay = baseDelay;
-// function nextDelay() {
-//   const jitter = Math.random() * curDelay;  // full jitter
-//   const wait = Math.floor(jitter);
-//   curDelay = Math.min(curDelay * 2, maxDelay);
-//   return wait;
-// }
-// function resetDelay() { curDelay = baseDelay; }
-
-// // ===== 핑/퐁 =====
-// let hbTimer: number | null = null;
-
-// function sendPing(note = "auto") {
-//   if (!ws || ws.readyState !== WebSocket.OPEN) return;
-//   const payload = { type: "ping", payload: note, ts: Date.now() };
-//   ws.send(JSON.stringify(payload));
-//   console.log("[WS] → PING sent:", payload);
-// }
-
-// function startHeartbeat() {
-//   if (hbTimer) clearInterval(hbTimer);
-//   hbTimer = setInterval(() => sendPing("heartbeat"), 15_000) as unknown as number;
-// }
-
-// function stopHeartbeat() {
-//   if (hbTimer) { clearInterval(hbTimer); hbTimer = null; }
-// }
-
-// // ===== 연결/재연결 =====
-// let reconnectTimer: number | null = null;
-
-// function scheduleReconnect() {
-//   if (reconnectTimer) return;
-//   const wait = nextDelay();
-//   console.log(`[WS] reconnect in ${wait}ms`);
-//   reconnectTimer = setTimeout(() => {
-//     reconnectTimer = null;
-//     connect();
-//   }, wait) as unknown as number;
-// }
-
-// function connect() {
-//   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-
-//   try {
-//     console.log("[WS] connecting:", WS_URL);
-//     ws = new WebSocket(WS_URL);
-
-//     ws.onopen = () => {
-//       console.log("[WS] OPEN");
-//       resetDelay();
-//       inflight = 0;
-//       stopHeartbeat();
-//       startHeartbeat();
-//       // 연결 즉시 1회 핑
-//       sendPing("hello-from-offscreen");
-//       // 큐 비우기 시작
-//       drain();
-//     };
-
-//     ws.onmessage = (e: MessageEvent<string>) => {
-//       try {
-//         const msg = JSON.parse(e.data);
-//         // 디버그 로그
-//         // console.log("[WS] message:", msg);
-
-//         // 서버 종류별 처리
-//         if (msg.type === "pong") {
-//           console.log(`[WS] ✅ PONG ts=${msg.ts} echo=${msg.echo ?? ""}`);
-//         } else if (msg.type === "ack") {
-//           inflight = Math.max(0, inflight - 1);
-//         } else if (msg.type === "decisions") {
-//           // { tabId, pageUrl, decisions: [...] }
-//           port.postMessage({
-//             _toTabId: msg.tabId,
-//             payload: { kind: "FILTER_DECISIONS", pageUrl: msg.pageUrl, decisions: msg.decisions },
-//           });
-//         } else if (msg.type === "text_blur_ranges") {
-//       port.postMessage({
-//         _toTabId: msg.tabId,
-//         payload: msg, // <= 여기!
-//       }); 
-//       } else {
-//           // 필요시 BG로 브로드캐스트
-//           port.postMessage({ type: "ws_message", payload: msg });
-//         }
-//       } catch (err) {
-//         console.warn("[WS] onmessage parse error", err);
-//       }
-//     };
-
-//     ws.onclose = (ev) => {
-//       console.warn("[WS] CLOSE", ev.code, ev.reason || "");
-//       stopHeartbeat();
-//       scheduleReconnect();
-//     };
-
-//     ws.onerror = (err) => {
-//       console.error("[WS] ERROR", err);
-//       try { ws?.close(); } catch {}
-//     };
-//   } catch (e) {
-//     console.error("[WS] connect threw", e);
-//     scheduleReconnect();
-//   }
-// }
-
-// // ===== 큐 드레인 =====
-// function drain() {
-//   if (!ws || ws.readyState !== WebSocket.OPEN) return;
-//   if (ws.bufferedAmount > 1_000_000) return; // 혼잡 시 잠깐 쉼
-
-//   const MAX_INFLIGHT = 5;
-//   while (queue.length && inflight < MAX_INFLIGHT) {
-//     const b = queue.shift()!;
-//     inflight++;
-//     ws.send(JSON.stringify({
-//       type: "obs_batch",
-//       tabId: b._fromTabId,
-//       pageUrl: b.pageUrl,
-//       items: b.items,
-//     }));
-//   }
-// }
-
-// // BG → 오프스크린: 배치 적재
-// port.onMessage.addListener((msg: any) => {
-//   if (msg?.kind === "OBS_BATCH") {
-//     const b: ObsBatch = {
-//       _fromTabId: msg._fromTabId,
-//       pageUrl: msg.pageUrl,
-//       items: msg.items || [],
-//     };
-//     queue.push(b);
-//     drain();
-//     return;
-//   }
-//   // 수동 핑 지시
-//   if (msg?.type === "send_ping") {
-//     sendPing(msg.note ?? "manual");
-//   }
-// });
-
-// // 주기적으로 드레인(100~200ms 권장)
-// setInterval(drain, 150);
-
-// // 포트 끊김 대비
-// port.onDisconnect.addListener(() => {
-//   console.warn("[OFF] BG port disconnected");
-// });
-
-// // 최초 연결
-// connect();
-
