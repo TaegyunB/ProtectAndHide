@@ -4,95 +4,140 @@ import lombok.Builder;
 import lombok.Getter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
  * 이미지 분석 처리 요청 DTO
- * Socket.io에서 받은 이미지 데이터를 타입 안전하게 처리
+ * Socket.io에서 받은 다중 이미지 데이터를 타입 안전하게 배치 처리
  */
 @Getter
 public class ImageProcessingRequest extends ProcessingRequest {
 
     /**
-     * 이미지 바이너리 데이터
-     * Socket.io에서 받은 원본 Blob 데이터 (byte[] 형태)
-     * AI 클라이언트에서 form-data로 직접 전송 가능
+     * 배치 처리할 이미지 데이터 리스트
+     * Socket.io에서 받은 다중 이미지를 한 번에 처리
      */
-    private final byte[] imageData;
+    private final List<ImageData> imageDataList;
 
     /**
-     * 이미지 MIME 타입
-     * 예: "image/jpeg", "image/png", "image/gif", "image/webp"
+     * 개별 이미지 데이터 클래스
      */
-    private final String mimeType;
+    @Getter
+    @Builder
+    public static class ImageData {
+        /**
+         * 이미지 바이너리 데이터
+         */
+        private final byte[] data;
 
-    /**
-     * form-data 전송시 사용할 파일명
-     * 예: "img_456.jpg", "banner_123.png"
-     */
-    private final String fileName;
+        /**
+         * 이미지 MIME 타입
+         */
+        private final String mimeType;
 
-    /**
-     * 이미지 크기 (바이트)
-     */
-    private final long size;
+        /**
+         * form-data 전송시 사용할 파일명
+         */
+        private final String fileName;
 
-    /**
-     * 이미지 메타정보
-     * width, height, alt, src 등 DOM 요소 정보
-     */
-    private final Map<String, Object> imageMetadata;
+        /**
+         * 이미지 크기 (바이트)
+         */
+        private final long size;
+
+        /**
+         * DOM 요소 ID
+         */
+        private final String elementId;
+
+        /**
+         * 이미지 메타정보 (width, height, alt, src 등)
+         */
+        private final Map<String, Object> metadata;
+
+        /**
+         * 파일 확장자 추출
+         */
+        public String getFileExtension() {
+            return switch (mimeType) {
+                case "image/jpeg" -> ".jpg";
+                case "image/png" -> ".png";
+                case "image/gif" -> ".gif";
+                case "image/webp" -> ".webp";
+                case "image/avif" -> ".avif";
+                case "image/bmp" -> ".bmp";
+                case "image/tiff" -> ".tiff";
+                case "image/x-icon" -> ".ico";
+                default -> ".jpg";
+            };
+        }
+
+        /**
+         * 이미지 크기 검증 (1MB 이하)
+         */
+        public boolean isValidSize() {
+            return size <= 1024 * 1024; // 1MB
+        }
+
+        /**
+         * 지원하는 이미지 형식인지 확인
+         */
+        public boolean isSupportedFormat() {
+            return mimeType != null && (
+                mimeType.equals("image/jpeg") ||
+                mimeType.equals("image/png") ||
+                mimeType.equals("image/gif") ||
+                mimeType.equals("image/webp") ||
+                mimeType.equals("image/avif") ||
+                mimeType.equals("image/bmp") ||
+                mimeType.equals("image/tiff") ||
+                mimeType.equals("image/x-icon")
+            );
+        }
+    }
 
     @Builder
     public ImageProcessingRequest(String requestId, Priority priority, LocalDateTime timestamp,
                                 String sessionId, String elementId, String pageUrl,
-                                byte[] imageData, String mimeType, String fileName, long size,
-                                Map<String, Object> imageMetadata) {
+                                List<ImageData> imageDataList) {
         super(requestId, RequestType.IMAGE_ANALYSIS, priority, timestamp, sessionId, elementId, pageUrl);
-        this.imageData = imageData;
-        this.mimeType = mimeType;
-        this.fileName = fileName;
-        this.size = size;
-        this.imageMetadata = imageMetadata;
+        this.imageDataList = imageDataList;
     }
 
     /**
-     * 파일 확장자 추출
+     * 배치 이미지 개수
      */
-    public String getFileExtension() {
-        return switch (mimeType) {
-            case "image/jpeg" -> ".jpg";
-            case "image/png" -> ".png";
-            case "image/gif" -> ".gif";
-            case "image/webp" -> ".webp";
-            case "image/avif" -> ".avif";
-            case "image/bmp" -> ".bmp";
-            case "image/tiff" -> ".tiff";
-            case "image/x-icon" -> ".ico";
-            default -> ".jpg";
-        };
+    public int getImageCount() {
+        return imageDataList != null ? imageDataList.size() : 0;
     }
 
     /**
-     * 이미지 크기 검증 (1MB 이하)
+     * 모든 이미지가 유효한 크기인지 확인
      */
-    public boolean isValidSize() {
-        return size <= 1024 * 1024; // 1MB
+    public boolean areAllImagesValidSize() {
+        return imageDataList != null && imageDataList.stream().allMatch(ImageData::isValidSize);
     }
 
     /**
-     * 지원하는 이미지 형식인지 확인
+     * 모든 이미지가 지원하는 형식인지 확인
      */
-    public boolean isSupportedFormat() {
-        return mimeType != null && (
-            mimeType.equals("image/jpeg") ||
-            mimeType.equals("image/png") ||
-            mimeType.equals("image/gif") ||
-            mimeType.equals("image/webp") ||
-            mimeType.equals("image/avif") ||
-            mimeType.equals("image/bmp") ||
-            mimeType.equals("image/tiff") ||
-            mimeType.equals("image/x-icon")
-        );
+    public boolean areAllImagesSupported() {
+        return imageDataList != null && imageDataList.stream().allMatch(ImageData::isSupportedFormat);
+    }
+
+    /**
+     * 총 이미지 데이터 크기 (바이트)
+     */
+    public long getTotalSize() {
+        return imageDataList != null ?
+            imageDataList.stream().mapToLong(ImageData::getSize).sum() : 0;
+    }
+
+    /**
+     * 배치가 비어있지 않은지 확인
+     */
+    public boolean hasImages() {
+        return imageDataList != null && !imageDataList.isEmpty();
     }
 }

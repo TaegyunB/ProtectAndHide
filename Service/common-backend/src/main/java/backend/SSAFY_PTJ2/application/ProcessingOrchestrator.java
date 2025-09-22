@@ -23,8 +23,8 @@ import java.util.Optional;
 public class ProcessingOrchestrator {
 
     private final PreProcessingUseCase preProcessingUseCase;
-    private final ProcessingScheduler processingScheduler;
     private final PostProcessingUseCase postProcessingUseCase;
+    private final ProcessingScheduler processingScheduler;
 
     /**
      * 동기 처리 메인 플로우
@@ -47,11 +47,11 @@ public class ProcessingOrchestrator {
                 return cachedResult.get();
             }
 
-            // 2단계: 스케줄러를 통한 AI 분석 처리
-            ProcessingResult result = processingScheduler.scheduleAndProcess(request);
-
-            // 3단계: 처리 후 작업은 스케줄러 내부에서 수행됨
-            // (캐시 저장, 개인 설정 적용, 응답 변환)
+            // 2단계: 요청 타입에 따른 분기 처리
+            ProcessingResult result = switch (request.getType()) {
+                case IMAGE_ANALYSIS -> processImageRequest(request);
+                case TEXT_ANALYSIS -> processTextRequest(request);
+            };
 
             long processingTime = System.currentTimeMillis() - startTime;
             log.info("동기 처리 완료 - 요청 ID: {}, 소요시간: {}ms",
@@ -91,6 +91,34 @@ public class ProcessingOrchestrator {
             .processingTimeMs(0L)
             .fromCache(false)
             .build();
+    }
+
+    /**
+     * 이미지 요청 처리
+     * TODO: 개발자 D 구현
+     */
+    private ProcessingResult processImageRequest(ProcessingRequest request) throws ProcessingScheduler.ProcessingException {
+        // TODO: 개발자 D가 이미지 특화 처리 로직 구현
+        // 1. 이미지 배치 데이터 검증
+        // 2. 스케줄러를 통한 이미지 AI 분석
+        // 3. 후처리 (캐시 저장, 개인설정 적용)
+
+        log.debug("이미지 요청 처리 시작 - 요청 ID: {}", request.getRequestId());
+        return processingScheduler.scheduleAndProcess(request);
+    }
+
+    /**
+     * 텍스트 요청 처리
+     * TODO: 개발자 D 구현
+     */
+    private ProcessingResult processTextRequest(ProcessingRequest request) throws ProcessingScheduler.ProcessingException {
+        // TODO: 개발자 D가 텍스트 특화 처리 로직 구현
+        // 1. 텍스트 배치 데이터 검증
+        // 2. 스케줄러를 통한 텍스트 AI 분석
+        // 3. 후처리 (캐시 저장, 개인설정 적용)
+
+        log.debug("텍스트 요청 처리 시작 - 요청 ID: {}", request.getRequestId());
+        return processingScheduler.scheduleAndProcess(request);
     }
 
     /**

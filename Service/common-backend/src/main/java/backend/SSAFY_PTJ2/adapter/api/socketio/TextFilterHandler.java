@@ -12,6 +12,8 @@ import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -46,20 +48,23 @@ public class TextFilterHandler {
             log.info("텍스트 분석 요청 수신 - 요청 ID: {}, 세션: {}", requestId, client.getSessionId());
 
             try {
-                // 1. 요청 데이터를 TextProcessingRequest로 변환
-                TextProcessingRequest request = convertToTextProcessingRequest(data, client.getSessionId().toString(), requestId);
+                // 1. 배열 데이터를 하나의 배치 TextProcessingRequest로 변환
+                List<Map<String, Object>> textArray = (List<Map<String, Object>>) data;
 
-                // 2. 동기적으로 전체 처리 플로우 실행
-                ProcessingResult result = processingOrchestrator.processSync(request);
+                TextProcessingRequest batchRequest = convertToBatchTextProcessingRequest(
+                    textArray, client.getSessionId().toString(), requestId);
 
-                // 3. ACK 응답으로 결과 전송 (별도 이벤트 대신)
+                // 2. 배치로 한번에 처리
+                ProcessingResult result = processingOrchestrator.processSync(batchRequest);
+
+                // 3. 처리 결과를 ACK 응답으로 전송
                 if (result.isSuccess()) {
                     ackSender.sendAckData(convertToClientResponse(result));
-                    log.info("텍스트 분석 완료 - 요청 ID: {}, 소요시간: {}ms",
-                        requestId, result.getProcessingTimeMs());
+                    log.info("배치 텍스트 분석 완료 - 요청 ID: {}, 텍스트 수: {}, 소요시간: {}ms",
+                        requestId, batchRequest.getTextCount(), result.getProcessingTimeMs());
                 } else {
                     ackSender.sendAckData(createErrorResponse(result.getErrorInfo()));
-                    log.warn("텍스트 분석 실패 - 요청 ID: {}, 오류: {}",
+                    log.warn("배치 텍스트 분석 실패 - 요청 ID: {}, 오류: {}",
                         requestId, result.getErrorInfo().getErrorMessage());
                 }
 
@@ -73,31 +78,63 @@ public class TextFilterHandler {
     }
 
     /**
-     * 입력 데이터를 TextProcessingRequest로 변환
+     * 배열 텍스트 데이터를 배치 TextProcessingRequest로 변환
      * TODO: 개발자 D가 실제 JSON 파싱 로직 구현
      */
-    private TextProcessingRequest convertToTextProcessingRequest(Object data, String sessionId, String requestId) {
-        // TODO: 실제 데이터 파싱 및 변환 로직 구현
-        // - JSON 데이터에서 textElements 배열 추출
-        // - 우선순위 판별 (뷰포트 여부 확인)
-        // - 유효성 검증 수행
+    private TextProcessingRequest convertToBatchTextProcessingRequest(
+        List<Map<String, Object>> textArray, String sessionId, String requestId) {
 
-        // 임시 구현 - 실제로는 JSON 파싱 필요
-        Map<String, Object> textData = (Map<String, Object>) data;
-        String elementId = (String) textData.get("elementId");
-        String textContent = (String) textData.get("content");
-        String pageUrl = (String) textData.get("pageUrl");
+        List<TextProcessingRequest.TextData> textDataList = new ArrayList<>();
+        ProcessingRequest.Priority batchPriority = ProcessingRequest.Priority.NORMAL;
+        String batchPageUrl = null;
+
+        // 각 텍스트 데이터를 TextData 객체로 변환
+        for (Map<String, Object> textItem : textArray) {
+            String elementId = (String) textItem.get("elementId");
+            String content = (String) textItem.get("content");
+            String pageUrl = (String) textItem.get("pageUrl");
+            Map<String, Object> elementMetadata = (Map<String, Object>) textItem.get("elementMetadata");
+
+            // 첫 번째 텍스트의 pageUrl을 배치 전체의 pageUrl로 사용
+            if (batchPageUrl == null) {
+                batchPageUrl = pageUrl;
+            }
+
+            // 우선순위 판별 - 하나라도 HIGH면 배치 전체를 HIGH로
+            ProcessingRequest.Priority itemPriority = determineTextPriority(elementMetadata);
+            if (itemPriority == ProcessingRequest.Priority.HIGH) {
+                batchPriority = ProcessingRequest.Priority.HIGH;
+            }
+
+            TextProcessingRequest.TextData textData = TextProcessingRequest.TextData.builder()
+                .elementId(elementId)
+                .content(content)
+                .pageUrl(pageUrl)
+                .elementMetadata(elementMetadata)
+                .build();
+
+            textDataList.add(textData);
+        }
 
         return TextProcessingRequest.builder()
             .requestId(requestId)
-            .priority(ProcessingRequest.Priority.NORMAL) // TODO: 실제 우선순위 판별 로직
+            .priority(batchPriority)
             .timestamp(LocalDateTime.now())
             .sessionId(sessionId)
-            .elementId(elementId)
-            .pageUrl(pageUrl)
-            .textContent(textContent)
-            .originalData(textData)
+            .elementId("batch_" + requestId) // 배치 요청임을 나타내는 elementId
+            .pageUrl(batchPageUrl)
+            .textDataList(textDataList)
             .build();
+    }
+
+    /**
+     * 텍스트 우선순위 판별
+     * TODO: 개발자 D가 뷰포트 여부 확인 로직 구현
+     */
+    private ProcessingRequest.Priority determineTextPriority(Map<String, Object> elementMetadata) {
+        // TODO: elementMetadata에서 뷰포트 내 여부 확인
+        // 예: elementMetadata.get("inViewport") 등
+        return ProcessingRequest.Priority.NORMAL; // 임시 구현
     }
 
     /**

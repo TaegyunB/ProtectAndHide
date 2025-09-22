@@ -8,15 +8,23 @@ import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
  *
  * 외부 AI 컨테이너와의 HTTP 통신을 담당합니다.
  * 이미지와 텍스트 분석을 위한 각각의 구현체가 필요합니다.
+ *
+ * 배치 처리 지원:
+ * - ImageProcessingRequest: 다중 이미지 배치 분석
+ * - TextProcessingRequest: 다중 텍스트 배치 분석
  */
 public interface AIAnalysisClient {
 
     /**
-     * AI 분석 요청 처리
+     * AI 분석 요청 처리 (배치 지원)
      * 동기적으로 AI 컨테이너에 HTTP 요청을 보내고 결과를 받아옵니다.
      *
-     * @param request 분석 요청 데이터
-     * @return AI 분석 결과
+     * 배치 처리 지원:
+     * - ImageProcessingRequest: imageDataList의 모든 이미지를 배치로 처리
+     * - TextProcessingRequest: textDataList의 모든 텍스트를 배치로 처리
+     *
+     * @param request 분석 요청 데이터 (단일 또는 배치)
+     * @return AI 분석 결과 (배치인 경우 통합된 결과)
      * @throws AIAnalysisException 분석 처리 중 오류 발생 시
      */
     AnalysisResult analyze(ProcessingRequest request) throws AIAnalysisException;

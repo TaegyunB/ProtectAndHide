@@ -9,35 +9,59 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.Comparator;
 
 /**
  * 동기 처리 스케줄러 구현체 - 개발자 C 담당
  *
- * TODO 개발자 C 구현 사항:
- * 1. PriorityQueue 기반 요청 큐 관리
+ * 이미지와 텍스트 AI 컨테이너별로 분리된 우선순위 큐와 락을 관리합니다.
+ * - 이미지 분석 AI 컨테이너: imageQueue + imageAILock
+ * - 텍스트 분석 AI 컨테이너: textQueue + textAILock
+ *
+ * 구현 사항:
+ * 1. 타입별 분리된 PriorityQueue 관리
  * 2. 뷰포트 컨텐츠 우선순위 알고리즘 구현
- * 3. AI 컨테이너별 ReentrantLock 관리
+ * 3. AI 컨테이너별 독립적인 ReentrantLock 관리
  * 4. 처리 시간 모니터링 및 통계 수집
  * 5. 요청 취소 및 타임아웃 처리
- * 6. 부하 분산 로직 (향후 확장용)
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SynchronousProcessingScheduler implements ProcessingScheduler {
 
-    // TODO: 개발자 C가 AI 클라이언트 목록 의존성 추가
-    // private final List<AIAnalysisClient> aiClients;
+    // TODO: 개발자 C가 AI 클라이언트 의존성 추가
+    // private final ImageAIClient imageAIClient;
+    // private final TextAIClient textAIClient;
+
+    // AI 컨테이너별 분리된 우선순위 큐
+    private final PriorityBlockingQueue<ProcessingRequest> imageQueue;
+    private final PriorityBlockingQueue<ProcessingRequest> textQueue;
 
     // AI 컨테이너별 락 (동시 처리 방지)
     private final ReentrantLock imageAILock = new ReentrantLock();
     private final ReentrantLock textAILock = new ReentrantLock();
 
-    // TODO: 개발자 C가 PriorityQueue 및 통계 관리 필드 추가
-    // private final PriorityQueue<ProcessingRequest> requestQueue;
-    // private final AtomicLong totalProcessedRequests;
-    // private final AtomicLong totalProcessingTime;
+    // 통계 관리 필드
+    private final AtomicLong totalImageRequests = new AtomicLong(0);
+    private final AtomicLong totalTextRequests = new AtomicLong(0);
+    private final AtomicLong totalImageProcessingTime = new AtomicLong(0);
+    private final AtomicLong totalTextProcessingTime = new AtomicLong(0);
+
+    /**
+     * 우선순위 비교자: HIGH > NORMAL, 같은 우선순위면 요청 시간 순
+     */
+    private static final Comparator<ProcessingRequest> PRIORITY_COMPARATOR =
+        Comparator.<ProcessingRequest>comparingInt(r -> r.getPriority() == ProcessingRequest.Priority.HIGH ? 0 : 1)
+            .thenComparing(ProcessingRequest::getTimestamp);
+
+    public SynchronousProcessingScheduler() {
+        this.imageQueue = new PriorityBlockingQueue<>(100, PRIORITY_COMPARATOR);
+        this.textQueue = new PriorityBlockingQueue<>(100, PRIORITY_COMPARATOR);
+    }
 
     @Override
     public ProcessingResult scheduleAndProcess(ProcessingRequest request) throws ProcessingException {
@@ -128,12 +152,37 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
     }
 
     /**
-     * 요청을 우선순위 큐에 추가
-     * TODO: 개발자 C가 실제 PriorityQueue 로직 구현
+     * 요청을 타입별 우선순위 큐에 추가
      */
     private void enqueueRequest(ProcessingRequest request) {
-        // 임시 구현 - 실제로는 우선순위 큐 사용
-        log.debug("요청 큐 추가 - 우선순위: {}", request.getPriority());
+        PriorityBlockingQueue<ProcessingRequest> targetQueue = getQueueForRequestType(request.getType());
+        targetQueue.offer(request);
+
+        // 통계 업데이트
+        updateRequestStatistics(request.getType());
+
+        log.debug("요청 큐 추가 - 타입: {}, 우선순위: {}, 큐 크기: {}",
+            request.getType(), request.getPriority(), targetQueue.size());
+    }
+
+    /**
+     * 요청 타입에 따른 큐 선택
+     */
+    private PriorityBlockingQueue<ProcessingRequest> getQueueForRequestType(ProcessingRequest.RequestType requestType) {
+        return switch (requestType) {
+            case IMAGE_ANALYSIS -> imageQueue;
+            case TEXT_ANALYSIS -> textQueue;
+        };
+    }
+
+    /**
+     * 요청 통계 업데이트
+     */
+    private void updateRequestStatistics(ProcessingRequest.RequestType requestType) {
+        switch (requestType) {
+            case IMAGE_ANALYSIS -> totalImageRequests.incrementAndGet();
+            case TEXT_ANALYSIS -> totalTextRequests.incrementAndGet();
+        }
     }
 
     /**
@@ -141,7 +190,11 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
      * TODO: 개발자 C가 클라이언트 선택 로직 구현
      */
     private AIAnalysisClient selectAIClient(ProcessingRequest.RequestType requestType) {
-        // TODO: 실제 AI 클라이언트 목록에서 선택
+        // TODO: 개발자 C 구현
+        // return switch (requestType) {
+        //     case IMAGE_ANALYSIS -> imageAIClient;
+        //     case TEXT_ANALYSIS -> textAIClient;
+        // };
         return null; // 임시 구현
     }
 
