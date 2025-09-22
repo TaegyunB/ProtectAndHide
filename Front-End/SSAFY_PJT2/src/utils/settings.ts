@@ -189,21 +189,48 @@ export async function setSettings(next: Settings): Promise<void> {
 }
 
 /** 부분 저장 (깊은 병합) */
+// export async function updateSettings(
+//   patch: Partial<Settings>,
+// ): Promise<Settings> {
+//   const current = await getSettings();
+
+//   const merged: Settings = normalize({
+//     ...current,
+//     ...patch,
+//     filterImage: { ...current.filterImage, ...(patch.filterImage || {}) },
+//     filterText: { ...current.filterText, ...(patch.filterText || {}) },
+//   });
+
+//   await setSettings(merged);
+//   return merged;
+// }
+
 export async function updateSettings(
   patch: Partial<Settings>,
 ): Promise<Settings> {
   const current = await getSettings();
 
+  const mergedImage = {
+    ...(current.filterImage ?? IMG_DEFAULTS),
+    ...(patch.filterImage ?? {}),
+  } as ImageFilterSettings;
+
+  const mergedText = {
+    ...(current.filterText ?? TXT_DEFAULTS),
+    ...(patch.filterText ?? {}),
+  } as TextFilterSettings;
+
   const merged: Settings = normalize({
     ...current,
     ...patch,
-    filterImage: { ...current.filterImage, ...(patch.filterImage || {}) },
-    filterText: { ...current.filterText, ...(patch.filterText || {}) },
+    filterImage: mergedImage,
+    filterText: mergedText,
   });
 
   await setSettings(merged);
   return merged;
 }
+
 
 /** 디버그 */
 export async function debugDumpSettings() {
