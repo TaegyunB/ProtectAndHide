@@ -71,11 +71,8 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      */
     @Override
     public int compareTo(ProcessingRequest other) {
-        // TODO: 개발자 C가 구체적인 우선순위 로직 구현
-        int priorityComparison = this.priority.compareTo(other.priority);
-        if (priorityComparison != 0) {
-            return priorityComparison;
-        }
+        int p = Integer.compare(this.priority.getLevel(), other.priority.getLevel());
+        if (p != 0) return p;
         return this.timestamp.compareTo(other.timestamp);
     }
 
@@ -91,7 +88,7 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      * 처리 우선순위 열거형
      */
     public enum Priority {
-        VIEWPORT(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
+        HIGH(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
         NORMAL(2);       // 일반 컨텐츠
 
         private final int level;
