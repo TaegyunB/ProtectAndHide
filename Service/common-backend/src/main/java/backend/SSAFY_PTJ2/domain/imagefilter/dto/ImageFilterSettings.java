@@ -1,6 +1,6 @@
 package backend.SSAFY_PTJ2.domain.imagefilter.dto;
 
-import backend.SSAFY_PTJ2.domain.imagefilter.Labels;
+import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -10,11 +10,11 @@ import java.util.Set;
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
-public class UserFilterSettings {
+public class ImageFilterSettings {
     private String sessionId;
-    private Set<Labels> enabledFilters;
+    private Set<ImageLabels> enabledFilters;
 
-    public boolean shouldFilter(Labels label) {
+    public boolean shouldFilter(ImageLabels label) {
         return enabledFilters != null && enabledFilters.contains(label);
     }
 }

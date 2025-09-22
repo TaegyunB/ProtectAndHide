@@ -1,8 +1,8 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
-import backend.SSAFY_PTJ2.domain.common.dto.MessageDto;
-import backend.SSAFY_PTJ2.domain.imagefilter.Labels;
+import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
 import backend.SSAFY_PTJ2.global.response.exception.GeneralException;
 import backend.SSAFY_PTJ2.global.response.status.ErrorStatus;
 import com.corundumstudio.socketio.SocketIOServer;
@@ -37,6 +37,7 @@ public class SettingsHandler {
         registerUserSettingsListener();
         registerSettingsUpdateListener();
         registerImageFilterSettingsListener();
+        registerTextFilterSettingsListener();
     }
 
     /**
@@ -205,7 +206,7 @@ public class SettingsHandler {
     }
 
     /**
-     *
+     * 이미지 필터링 설정 정보 저장 핸들러
      */
     private void registerImageFilterSettingsListener() {
         DataListener<Object> onImageFilterSettings = (client, data, ackSender) -> {
@@ -223,11 +224,11 @@ public class SettingsHandler {
                     throw new IllegalArgumentException("enabledFilters must be an array");
                 }
 
-                Set<Labels> enabledFilters = enabledFiltersStr.stream()
-                        .map(Labels::valueOf)
+                Set<ImageLabels> enabledFilters = enabledFiltersStr.stream()
+                        .map(ImageLabels::valueOf)
                         .collect(Collectors.toSet());
 
-                sessionFilterService.saveFilterSettings(
+                sessionFilterService.saveImageFilterSettings(
                         client.getSessionId().toString(),
                         enabledFilters
                 );
@@ -244,6 +245,49 @@ public class SettingsHandler {
             }
         };
         socketIOServer.addEventListener("image-filter-settings", Object.class, onImageFilterSettings);
+    }
+
+    /**
+     * 텍스트 필터링 설정 정보 저장 핸들러
+     */
+    private void registerTextFilterSettingsListener() {
+        DataListener<Object> onTextFilterSettings = (client, data, ackSender) -> {
+            log.info("텍스트 필터 설정 수신: {} from {}", data, client.getSessionId());
+
+            try {
+                Map<String, Object> settingsData = (Map<String, Object>) data;
+                Object filtersObj = settingsData.get("enabledFilters");
+
+                List<String> enabledFiltersStr;
+                if (filtersObj instanceof List) {
+                    enabledFiltersStr = (List<String>) filtersObj;
+                } else {
+                    throw new IllegalArgumentException("enabledFilters must be an array");
+                }
+
+                // String → TextLabels 변환
+                List<TextLabels> enabledFilters = enabledFiltersStr.stream()
+                        .map(TextLabels::valueOf)
+                        .toList();
+
+                sessionFilterService.saveTextFilterSettings(
+                        client.getSessionId().toString(),
+                        enabledFilters
+                );
+
+                log.info("✅ 텍스트 필터 저장 완료: session={}, filters={}",
+                        client.getSessionId(), enabledFilters);
+
+            } catch (IllegalArgumentException e) {
+                log.warn("유효하지 않은 텍스트 필터 값: {}", e.getMessage());
+                throw new GeneralException(ErrorStatus.INVALID_JSON_FORMAT);
+            } catch (Exception e) {
+                log.error("텍스트 필터 설정 저장 실패", e);
+                throw new GeneralException(ErrorStatus.EXTERNAL_SERVICE_FAILED, e);
+            }
+        };
+
+        socketIOServer.addEventListener("text-filter-settings", Object.class, onTextFilterSettings);
     }
 
 }
