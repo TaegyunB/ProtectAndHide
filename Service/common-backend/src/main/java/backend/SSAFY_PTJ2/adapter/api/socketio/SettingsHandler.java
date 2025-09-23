@@ -1,8 +1,19 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
-import backend.SSAFY_PTJ2.domain.common.dto.MessageDto;
+import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
+import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
+import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
+import backend.SSAFY_PTJ2.global.response.exception.GeneralException;
+import backend.SSAFY_PTJ2.global.response.status.ErrorStatus;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.DataListener;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -22,6 +33,8 @@ import jakarta.annotation.PostConstruct;
 public class SettingsHandler {
 
     private final SocketIOServer socketIOServer;
+    private final SessionFilterService sessionFilterService;
+    private final ObjectMapper objectMapper;
 
     @PostConstruct
     public void registerEventListeners() {
@@ -35,29 +48,44 @@ public class SettingsHandler {
      */
     private void registerUserSettingsListener() {
         DataListener<Object> onUserSettings = (client, data, ackSender) -> {
-            log.info("사용자 설정 수신: {} from {}", data, client.getSessionId());
+            String sessionId = client.getSessionId().toString();
+            log.info("사용자 설정 수신: {} from {}", sessionId);
+
             try {
-                // TODO: 사용자 설정 검증 및 저장 로직
-                // - 설정 값 유효성 검증
-                // - 사용자별 설정 저장
-                // - 세션에 설정 정보 캐싱
+                // Jackson으로 자동 변환
+                UserSettingsDto dto = objectMapper.convertValue(data, UserSettingsDto.class);
 
-                validateUserSettings(data);
+                // 이미지 필터 저장
+                if (dto.getSettings().getFilterImage() != null
+                        && dto.getSettings().getFilterImage().getCategories() != null) {
 
-                // 설정 저장 처리
-                processUserSettings(client.getSessionId().toString(), data);
+                    Set<ImageLabels> imageFilters = new HashSet<>(
+                            dto.getSettings().getFilterImage().getCategories()
+                    );
+                    boolean originalViewEnabled = dto.getSettings().getFilterImage().isOriginalViewEnabled();
 
-                // settings-updated 응답 전송
-                client.sendEvent("settings-updated", createSuccessResponse("사용자 설정이 성공적으로 저장되었습니다."));
+                    sessionFilterService.saveImageFilterSettings(sessionId, imageFilters, originalViewEnabled);
+                }
 
-                log.info("사용자 설정 처리 완료: {}", client.getSessionId());
+                // 텍스트 필터 저장
+                if (dto.getSettings().getFilterText() != null
+                        && dto.getSettings().getFilterText().getCategories() != null) {
 
-            } catch (ValidationException e) {
-                log.warn("사용자 설정 검증 실패: {}", e.getMessage());
-                client.sendEvent("error", createErrorResponse(e.getErrorCode(), e.getMessage()));
+                    Set<TextLabels> textFilters = new HashSet<>(
+                            dto.getSettings().getFilterText().getCategories()
+                    );
+                    boolean originalViewEnabled = dto.getSettings().getFilterText().isOriginalViewEnabled();
+
+                    sessionFilterService.saveTextFilterSettings(sessionId, textFilters, originalViewEnabled);
+                }
+                log.info("사용자 설정 저장 완료: {}", sessionId);
+
+                // settings-saved 응답 전송
+                client.sendEvent("settings-saved", createSuccessResponse("사용자 설정이 성공적으로 저장되었습니다."));
+
             } catch (Exception e) {
                 log.error("사용자 설정 처리 중 오류 발생: {}", e.getMessage(), e);
-                client.sendEvent("error", createErrorResponse("SV101", "외부서비스 연결 실패"));
+                client.sendEvent("error", createErrorResponse("SV101", "설정 저장 실패"));
             }
         };
 
@@ -193,4 +221,5 @@ public class SettingsHandler {
             return errorCode;
         }
     }
+
 }
