@@ -37,7 +37,7 @@ FROM alpine:latest
 COPY --from=builder /app/dist /var/www/html/extension
 
 # 익스텐션 ZIP 파일 생성 스크립트 복사
-COPY create-extension-zip.sh /usr/local/bin/
+COPY ./create-extension-zip.sh /usr/local/bin/
 
 # 필요한 디렉토리 생성 및 ZIP 패키지 생성
 RUN mkdir -p /var/www/html/downloads && \
