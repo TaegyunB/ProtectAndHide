@@ -1,0 +1,63 @@
+spring:
+    application:
+        name: common-backend
+
+    # Redis 설정
+    data:
+        redis:
+            host: ${REDIS_HOST:redis}
+            port: ${REDIS_PORT:6379}
+            timeout: 3000ms
+            lettuce:
+                pool:
+                    max-active: 10
+                    max-idle: 10
+                    min-idle: 2
+                    max-wait: 3000ms
+
+filter:
+    use-redis: ${USE_REDIS:true}
+    session-ttl-hours: 24
+
+logging:
+    level:
+        root: INFO
+        backend.SSAFY_PTJ2: DEBUG
+    pattern:
+        console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+
+server:
+    port: 8080
+
+---
+# 로컬
+spring.config.activate.on-profile: dev
+
+spring:
+    data:
+        redis:
+            host: localhost  # dev 환경에서만 localhost 사용
+
+filter:
+    use-redis: false
+
+logging:
+    level:
+        root: DEBUG
+
+---
+# Docker
+spring.config.activate.on-profile: prod
+
+spring:
+    data:
+        redis:
+            host: redis
+
+filter:
+    use-redis: true
+
+logging:
+    level:
+        root: WARN
+        backend.SSAFY_PTJ2: INFO
