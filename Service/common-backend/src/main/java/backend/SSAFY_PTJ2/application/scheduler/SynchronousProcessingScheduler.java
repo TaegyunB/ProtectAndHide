@@ -4,7 +4,6 @@ import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingResult;
 import backend.SSAFY_PTJ2.domain.common.service.AIAnalysisClient;
 import backend.SSAFY_PTJ2.domain.common.service.ProcessingScheduler;
-import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.time.LocalDateTime;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,8 +11,14 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
 
 import java.util.concurrent.CompletableFuture;
@@ -32,12 +37,19 @@ import java.util.Comparator;
  * 2. 뷰포트 컨텐츠 우선순위 알고리즘 구현
  * 3. AI 컨테이너별 독립적인 ReentrantLock 관리
  * 4. 처리 시간 모니터링 및 통계 수집
- * 5. 요청 취소 및 타임아웃 처리
+ * 5. 요청 취소 처리 (단일, sessionId 기준, sessionId와 url 기준)
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class SynchronousProcessingScheduler implements ProcessingScheduler {
+
+    // ===== 설정값 =====
+    @Value("${scheduler.image.max-queue-size:1000000}")
+    private int imageMaxQueueSize;
+
+    @Value("${scheduler.text.max-queue-size:1000000}")
+    private int textMaxQueueSize;
 
     // TODO: 개발자 C가 AI 클라이언트 의존성 추가
     // 클라이언트 개발 완료되면 추가할 것
@@ -77,27 +89,43 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
     private ExecutorService textWorkerExecutor;
 
     // ---- 서비스 시작 시 워커 가동 ----
-    @PostConstruct
+    //@PostConstruct
+    @EventListener(ApplicationReadyEvent.class)
     void startWorkers() {
-        imageWorkerExecutor = Executors.newSingleThreadExecutor(r -> new Thread(r, "image-worker"));
-        textWorkerExecutor  = Executors.newSingleThreadExecutor(r -> new Thread(r, "text-worker"));
+        imageWorkerExecutor = Executors.newSingleThreadExecutor(new NamedThreadFactory("image-worker"));
+        textWorkerExecutor  = Executors.newSingleThreadExecutor(new NamedThreadFactory("text-worker"));
 
         // TODO: 클라이언트 개발 완료되면 수정해야 함
         // 현재는 AI 클라 없음 → null 전달(더미 처리)
         imageWorkerExecutor.submit(() ->
-                workerLoop(ProcessingRequest.RequestType.IMAGE_ANALYSIS, imageQueue, imageAILock, null, totalImageProcessed)
+                workerLoop(ProcessingRequest.RequestType.IMAGE_ANALYSIS, imageQueue, imageAILock, null)
         );
         textWorkerExecutor.submit(() ->
-                workerLoop(ProcessingRequest.RequestType.TEXT_ANALYSIS, textQueue, textAILock, null, totalTextProcessed)
+                workerLoop(ProcessingRequest.RequestType.TEXT_ANALYSIS, textQueue, textAILock, null)
         );
         log.info("워커 시작됨(image/text)");
     }
 
     @PreDestroy
-    void stopWorkers() {
-        imageWorkerExecutor.shutdownNow();
-        textWorkerExecutor.shutdownNow();
-        log.info("워커 종료 요청됨");
+    public void stopWorkers() {
+        log.info("Stopping workers...");
+        shutdownExecutor(imageWorkerExecutor, "image");
+        shutdownExecutor(textWorkerExecutor, "text");
+        log.info("Workers stopped.");
+    }
+
+    private void shutdownExecutor(ExecutorService exec, String name) {
+        if (exec == null) return;
+        exec.shutdownNow(); // 인터럽트 즉시 발행
+        try {
+            if (!exec.awaitTermination(2, TimeUnit.SECONDS)) {
+                log.warn("{}-worker: 종료가 2초 내 완료되지 않음", name);
+            } else {
+                log.info("{}-worker: 정상 종료", name);
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     // ========== 핸들러가 부르는 진입점 (동기) ==========
@@ -107,23 +135,35 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         log.info("스케줄 제출 - id={}, type={}, prio={}", request.getRequestId(), request.getType(), request.getPriority());
 
         // 1) 내 요청 결과만 기다릴 Future를 만들어 등록
-        var fut = new CompletableFuture<ProcessingResult>();
+        CompletableFuture<ProcessingResult> fut = new CompletableFuture<>();
         if (pending.putIfAbsent(request.getRequestId(), fut) != null) {
             throw new ProcessingException("중복 requestId", "DUP_REQ_ID", request.getType(), null);
         }
 
         try {
+            // 큐 용량 초과시 즉시 거절
+            PriorityBlockingQueue<ProcessingRequest> targetQ = getQueueForRequestType(request.getType());
+            int cap = (request.getType() == ProcessingRequest.RequestType.IMAGE_ANALYSIS)
+                    ? imageMaxQueueSize : textMaxQueueSize;
+            if (targetQ.size() >= cap) {
+                pending.remove(request.getRequestId());
+                throw new ProcessingException("큐 용량 초과", "Q_CAP_EXCEEDED", request.getType(), null);
+            }
+
+            // 인덱싱(세션/URL 기준 취소용)
+            indexByReqId.put(request.getRequestId(),
+                    new ReqIndex(request.getSessionId(), request.getPageUrl(), request.getType()));
+
             // 2) 타입별 우선순위 큐에 넣음
             enqueueRequest(request);
 
-            // TODO: 타임아웃 추가할 것
-            // 3) (선택) 타임아웃을 주고 싶으면 get(timeout) 사용
-            //    여기서는 간단히 무한대기: 실제 서비스에선 설정값으로 바꾸면 됨
+            // 3) 타임아웃 없이 대기
             ProcessingResult result = fut.get();
 
             log.info("스케줄 완료 - id={}, took={}ms, ok={}",
                     request.getRequestId(), (System.currentTimeMillis() - started), result.isSuccess());
             return result;
+
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
             throw new ProcessingException("인터럽트", "INTERRUPTED", request.getType(), ie);
@@ -134,6 +174,7 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         } finally {
             // 누수 방지
             pending.remove(request.getRequestId(), fut);
+            indexByReqId.remove(request.getRequestId());
         }
     }
 
@@ -141,11 +182,16 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
     private void workerLoop(ProcessingRequest.RequestType type,
                             PriorityBlockingQueue<ProcessingRequest> queue,
                             ReentrantLock lock,
-                            AIAnalysisClient clientOrNull,
-                            AtomicLong processedCounter) {
+                            AIAnalysisClient clientOrNull) {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 ProcessingRequest next = queue.take(); // 우선순위/시간순으로 블로킹 취득
+
+                // 취소/타임아웃 등으로 대기자가 없으면 스킵
+                if (!pending.containsKey(next.getRequestId())) {
+                    log.debug("Skip stale req id={}", next.getRequestId());
+                    continue;
+                }
 
                 lock.lock();
                 try {
@@ -155,12 +201,11 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
                     } else {
                         // AI 미구현: 더미 성공
                         result = dummySuccess(next);
-                        // 처리감 살짝 주기(테스트 가독성)
+                        // TODO: 지워야 함(테스트 가독성용 짧은 지연)
                         Thread.sleep(3);
                     }
 
                     completeFuture(next.getRequestId(), result);
-                    processedCounter.incrementAndGet();
 
                 } catch (AIAnalysisClient.AIAnalysisException ae) {
                     completeException(next.getRequestId(),
@@ -180,19 +225,22 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
 
     // ---- Future 완료/실패 헬퍼 ----
     private void completeFuture(String requestId, ProcessingResult result) {
-        var fut = pending.get(requestId);
+        CompletableFuture<ProcessingResult> fut = pending.remove(requestId);
+        indexByReqId.remove(requestId);
         if (fut != null) fut.complete(result);
         else log.warn("pending future 없음 - id={}", requestId);
     }
 
     private void completeException(String requestId, ProcessingException ex) {
-        var fut = pending.get(requestId);
+        CompletableFuture<ProcessingResult> fut = pending.remove(requestId);
+        indexByReqId.remove(requestId);
         if (fut != null) fut.completeExceptionally(ex);
         else log.warn("pending future 없음(예외전달 실패) - id={}", requestId);
     }
 
     // ======= 현재 테스트/개발용 더미 결과 =======
     private ProcessingResult dummySuccess(ProcessingRequest req) {
+        accumulateStats(req.getType(), 0L);
         return ProcessingResult.builder()
                 .requestId(req.getRequestId())
                 .success(true)
@@ -202,12 +250,20 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
                 .build();
     }
 
-    // ======= 실제 AI 호출 경로(시간계산 내부처리) =======
-    private ProcessingResult processWithAI(ProcessingRequest req, AIAnalysisClient client)
-            throws AIAnalysisClient.AIAnalysisException {
+    /**
+     * AI 클라이언트를 통한 실제 처리 수행
+     */
+    private ProcessingResult processWithAI(ProcessingRequest req,
+                                           AIAnalysisClient client) throws AIAnalysisClient.AIAnalysisException {
+        // TODO: 실제 AI 분석 및 후처리 수행
+        // 1. AI 클라이언트로 분석 수행
+        // 2. PostProcessingUseCase 호출
+        // 3. 결과 반환
         long started = System.currentTimeMillis();
         var analysis = client.analyze(req); // 실제 분석 호출
         long took = System.currentTimeMillis() - started;
+
+        accumulateStats(req.getType(), took);
 
         return ProcessingResult.builder()
                 .requestId(req.getRequestId())
@@ -219,18 +275,14 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
                 .build();
     }
 
-    @Override
-    public CompletableFuture<ProcessingResult> scheduleAndProcessAsync(ProcessingRequest request) {
-        // TODO: 개발자 C 구현 (향후 확장용)
-        // 비동기 처리가 필요한 경우를 위한 인터페이스
-
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-                return scheduleAndProcess(request);
-            } catch (ProcessingException e) {
-                throw new RuntimeException(e);
-            }
-        });
+    private void accumulateStats(ProcessingRequest.RequestType type, long tookMs) {
+        if (type == ProcessingRequest.RequestType.IMAGE_ANALYSIS) {
+            totalImageProcessingTime.addAndGet(tookMs);
+            totalImageProcessed.incrementAndGet();
+        } else {
+            totalTextProcessingTime.addAndGet(tookMs);
+            totalTextProcessed.incrementAndGet();
+        }
     }
 
     @Override
@@ -243,37 +295,88 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         int imageSize = imageQueue.size();
         int textSize  = textQueue.size();
 
+        long imageHigh = imageQueue.stream().filter(r -> r.getPriority() == ProcessingRequest.Priority.HIGH).count();
+        long textHigh  = textQueue.stream().filter(r -> r.getPriority() == ProcessingRequest.Priority.HIGH).count();
+        long highTotal = imageHigh + textHigh;
+        long normalTotal = (imageSize + textSize) - highTotal;
+
+        long imgAvg = (totalImageProcessed.get() == 0) ? 0 : totalImageProcessingTime.get() / totalImageProcessed.get();
+        long txtAvg = (totalTextProcessed.get() == 0) ? 0 : totalTextProcessingTime.get() / totalTextProcessed.get();
+        long overallAvg = (imgAvg == 0) ? txtAvg : (txtAvg == 0 ? imgAvg : (imgAvg + txtAvg) / 2);
+
         return new QueueStatus(
                 imageSize + textSize,
-                0, // viewportQueueSize: 추후 HIGH 카운트 넣기
-                0, // normalQueueSize : 추후 NORMAL 카운트 넣기
+                (int) highTotal,
+                (int) normalTotal,
                 imageAILock.isLocked(),
                 textAILock.isLocked(),
-                0L // 평균 처리시간은 후속
+                overallAvg
         );
     }
 
     @Override
     public boolean cancelRequest(String requestId) {
-        // TODO: 개발자 C 구현
-        // 1. 큐에서 해당 요청 제거
         log.info("요청 취소 시도 - 요청 ID: {}", requestId);
-        boolean removed = imageQueue.removeIf(r -> r.getRequestId().equals(requestId));
-        removed |= textQueue.removeIf(r -> r.getRequestId().equals(requestId));
-        if (removed) {
-            var fut = pending.remove(requestId);
-            if (fut != null) {
-                fut.completeExceptionally(
-                        new ProcessingException("요청 취소됨", "CANCELLED", null, null)
-                );
-            }
-            log.info("큐에서 요청 제거 - 요청 ID: {}", requestId);
+        CompletableFuture<ProcessingResult> fut = pending.remove(requestId);
+        indexByReqId.remove(requestId);
+        boolean removed = removeFromQueuesById(requestId);
+        if (fut != null) {
+            fut.completeExceptionally(new ProcessingException("요청 취소됨", "CANCELLED", null, null));
+        }
+        if (removed || fut != null) {
+            log.info("취소 완료 - 요청 ID: {}", requestId);
             return true;
         }
-
-        // 2. 처리 중인 요청은 인터럽트 (가능한 경우)
-        log.warn("큐에 없음(이미 처리 중일 수 있음) - 요청 ID: {}", requestId);
+        log.warn("취소 실패(대상 없음) - 요청 ID: {}", requestId);
         return false;
+    }
+
+    @Override
+    public int cancelBySession(@NonNull String sessionId) {
+        return cancelInternal(sessionId, null, "SESSION_CLOSED");
+    }
+
+    @Override
+    public int cancelBySessionAndUrl(@NonNull String sessionId, @NonNull String pageUrl) {
+        return cancelInternal(sessionId, pageUrl, "PAGE_LEFT");
+    }
+
+    private int cancelInternal(String sessionId, String pageUrlOrNull, String code) {
+        // 1) 인덱스에서 대상 requestId 집계
+        var toCancel = indexByReqId.entrySet().stream()
+                .filter(e -> sessionId.equals(e.getValue().sessionId)
+                        && (pageUrlOrNull == null || pageUrlOrNull.equals(e.getValue().pageUrl)))
+                .map(e -> new Object(){ final String id = e.getKey(); final ReqIndex meta = e.getValue(); })
+                .toList();
+
+        // 2) 큐에서 제거 + 대기 Future 예외 완료(즉시 해제)
+        int cancelled = 0;
+        for (var entry : toCancel) {
+            removeFromQueuesById(entry.id); // 큐에 있으면 제거
+            indexByReqId.remove(entry.id);  // 인덱스 제거
+            CompletableFuture<ProcessingResult> fut = pending.remove(entry.id);
+            if (fut != null) {
+                fut.completeExceptionally(new ProcessingException(
+                        "즉시 취소됨", "CANCELLED_" + code,
+                        entry.meta != null ? entry.meta.type : null, null));
+                cancelled++;
+            }
+        }
+
+        if (cancelled > 0) {
+            log.info("취소 완료 - sessionId={}, pageUrl={}, count={}", sessionId, pageUrlOrNull, cancelled);
+        } else {
+            log.debug("취소 대상 없음 - sessionId={}, pageUrl={}", sessionId, pageUrlOrNull);
+        }
+        return cancelled;
+    }
+
+
+    private boolean removeFromQueuesById(String requestId) {
+        boolean a = imageQueue.removeIf(r -> r.getRequestId().equals(requestId));
+        boolean b = textQueue.removeIf(r -> r.getRequestId().equals(requestId));
+        if (a || b) log.info("Removed from queue - id={}", requestId);
+        return a || b;
     }
 
     @Override
@@ -296,7 +399,11 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         targetQueue.offer(request);
 
         // 통계 업데이트
-        updateRequestStatistics(request.getType());
+        if (request.getType() == ProcessingRequest.RequestType.IMAGE_ANALYSIS) {
+            totalImageRequests.incrementAndGet();
+        } else {
+            totalTextRequests.incrementAndGet();
+        }
 
         log.debug("요청 큐 추가 - 타입: {}, 우선순위: {}, 큐 크기: {}",
             request.getType(), request.getPriority(), targetQueue.size());
@@ -312,74 +419,29 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         };
     }
 
-    /**
-     * 요청 통계 업데이트
-     */
-    private void updateRequestStatistics(ProcessingRequest.RequestType requestType) {
-        switch (requestType) {
-            case IMAGE_ANALYSIS -> totalImageRequests.incrementAndGet();
-            case TEXT_ANALYSIS -> totalTextRequests.incrementAndGet();
+    // 네이밍/예외 핸들러가 잡힌 스레드 팩토리
+    static final class NamedThreadFactory implements ThreadFactory {
+        private final String base;
+        private final ThreadFactory df = Executors.defaultThreadFactory();
+        private final AtomicLong idx = new AtomicLong(0);
+        NamedThreadFactory(String base) { this.base = base; }
+
+        @Override
+        public @NonNull Thread newThread(@NonNull Runnable r) {
+            Thread t = df.newThread(r);
+            t.setName(base + "-" + idx.getAndIncrement());
+            t.setUncaughtExceptionHandler((th, ex) ->
+                    log.error("Uncaught in {}", th.getName(), ex)
+            );
+            t.setDaemon(false);
+            return t;
         }
     }
 
-    /**
-     * 요청 타입에 따른 AI 클라이언트 선택
-     * TODO: 개발자 C가 클라이언트 선택 로직 구현
-     */
-    private AIAnalysisClient selectAIClient(ProcessingRequest.RequestType requestType) {
-        // TODO: 개발자 C 구현
-        // return switch (requestType) {
-        //     case IMAGE_ANALYSIS -> imageAIClient;
-        //     case TEXT_ANALYSIS -> textAIClient;
-        // };
-        return null; // 임시 구현
+    // 요청 메타(세션/페이지/타입) 보관
+    private record ReqIndex(String sessionId, String pageUrl, ProcessingRequest.RequestType type) {
     }
 
-    /**
-     * 요청 타입에 따른 락 선택
-     */
-    private ReentrantLock getLockForRequestType(ProcessingRequest.RequestType requestType) {
-        return switch (requestType) {
-            case IMAGE_ANALYSIS -> imageAILock;
-            case TEXT_ANALYSIS -> textAILock;
-        };
-    }
+    private final ConcurrentMap<String, ReqIndex> indexByReqId = new ConcurrentHashMap<>();
 
-    private ProcessingRequest pollNext(ProcessingRequest.RequestType type) throws ProcessingException {
-        var q = getQueueForRequestType(type);
-        ProcessingRequest next = q.poll(); // PriorityBlockingQueue: compareTo/Comparator 순서로 꺼냄
-        if (next == null) {
-            throw new ProcessingException("큐에서 요청을 꺼낼 수 없음", "QUEUE_EMPTY", type, null);
-        }
-        log.debug("큐 poll - type={}, reqId={}, prio={}, ts={}",
-                next.getType(), next.getRequestId(), next.getPriority(), next.getTimestamp());
-        return next;
-    }
-
-
-    /**
-     * AI 클라이언트를 통한 실제 처리 수행
-     * TODO: 개발자 C가 AI 분석 + 후처리 통합 로직 구현
-     */
-    private ProcessingResult processWithAI(
-        ProcessingRequest request,
-        AIAnalysisClient client,
-        long startTime
-    ) throws AIAnalysisClient.AIAnalysisException {
-
-        // TODO: 실제 AI 분석 및 후처리 수행
-        // 1. AI 클라이언트로 분석 수행
-        // 2. PostProcessingUseCase 호출
-        // 3. 결과 반환
-
-        long processingTime = System.currentTimeMillis() - startTime;
-
-        // 임시 구현
-        return ProcessingResult.builder()
-            .requestId(request.getRequestId())
-            .success(true)
-            .processingTimeMs(processingTime)
-            .fromCache(false)
-            .build();
-    }
 }
