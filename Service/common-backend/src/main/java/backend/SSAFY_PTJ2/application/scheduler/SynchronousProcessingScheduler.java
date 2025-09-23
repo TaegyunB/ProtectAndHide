@@ -300,9 +300,9 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         long highTotal = imageHigh + textHigh;
         long normalTotal = (imageSize + textSize) - highTotal;
 
-        long imgAvg = (totalImageProcessed.get() == 0) ? 0 : totalImageProcessingTime.get() / totalImageProcessed.get();
-        long txtAvg = (totalTextProcessed.get() == 0) ? 0 : totalTextProcessingTime.get() / totalTextProcessed.get();
-        long overallAvg = (imgAvg == 0) ? txtAvg : (txtAvg == 0 ? imgAvg : (imgAvg + txtAvg) / 2);
+        long totalProc = totalImageProcessed.get() + totalTextProcessed.get();
+        long overallAvg = totalProc == 0 ? 0
+                : (totalImageProcessingTime.get() + totalTextProcessingTime.get()) / totalProc;
 
         return new QueueStatus(
                 imageSize + textSize,
