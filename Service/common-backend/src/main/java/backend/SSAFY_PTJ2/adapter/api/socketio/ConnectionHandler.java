@@ -6,6 +6,7 @@ import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.ConnectListener;
 import com.corundumstudio.socketio.listener.DataListener;
 import com.corundumstudio.socketio.listener.DisconnectListener;
+import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
 
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Component;
 public class ConnectionHandler {
 
     private final SocketIOServer socketIOServer;
+    private final SessionFilterService sessionFilterService;
 
     @PostConstruct
     public void registerEventListeners() {
@@ -43,6 +45,14 @@ public class ConnectionHandler {
         };
 
         DisconnectListener onDisconnected = client -> {
+            String sessionID = client.getSessionId().toString();
+
+            // 이미지 필터 삭제
+            sessionFilterService.deleteImageFilterSettings(sessionID);
+
+            // 텍스트 필터 삭제
+            sessionFilterService.deleteTextFilterSettings(sessionID);
+
             log.info("클라이언트 연결 해제: {}", client.getSessionId());
         };
 

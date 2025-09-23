@@ -18,34 +18,11 @@ import java.util.Map;
 @Builder
 public class AnalysisResult {
 
-    /**
-     * 분석 성공 여부
-     */
     private final boolean success;
-
-    /**
-     * 요청 타입 (IMAGE_ANALYSIS 또는 TEXT_ANALYSIS)
-     */
     private final String analysisType;
-
-    /**
-     * 이미지 배치 분석 결과 (이미지 분석 시만 사용)
-     */
     private final List<ImageAnalysisItem> imageResults;
-
-    /**
-     * 텍스트 배치 분석 결과 (텍스트 분석 시만 사용)
-     */
     private final List<TextAnalysisItem> textResults;
-
-    /**
-     * 처리 통계 정보
-     */
     private final ProcessingStats processingStats;
-
-    /**
-     * AI 모델이 제공하는 추가 메타데이터
-     */
     private final Map<String, Object> additionalData;
 
     /**
@@ -55,29 +32,10 @@ public class AnalysisResult {
     @Builder
     public static class ImageAnalysisItem {
 
-        /**
-         * 이미지 식별자 (elementId)
-         */
         private final String imageId;
-
-        /**
-         * 혐오 컨텐츠 감지 여부
-         */
         private final boolean isHateful;
-
-        /**
-         * 신뢰도 점수 (0.0 ~ 1.0)
-         */
         private final double confidenceScore;
-
-        /**
-         * 감지된 혐오 카테고리들
-         */
         private final List<String> detectedCategories;
-
-        /**
-         * 감지된 혐오 요소들의 영역 정보
-         */
         private final List<ImageRegion> hatefulRegions;
     }
 
@@ -88,14 +46,7 @@ public class AnalysisResult {
     @Builder
     public static class TextAnalysisItem {
 
-        /**
-         * 텍스트 요소 식별자 (elementId)
-         */
         private final String elementId;
-
-        /**
-         * 혐오 표현이 감지된 텍스트 범위들
-         */
         private final List<TextRange> hatefulRanges;
     }
 
@@ -106,25 +57,12 @@ public class AnalysisResult {
     @Builder
     public static class ProcessingStats {
 
-        /**
-         * 총 처리 요청 수 (이미지 또는 텍스트 요소 수)
-         */
         private final int totalRequested;
-
-        /**
-         * 성공적으로 처리된 수
-         */
         private final int successfullyProcessed;
-
-        /**
-         * 처리 실패한 수
-         */
         private final int failed;
-
-        /**
-         * 혐오 컨텐츠로 분류된 수
-         */
         private final int hatefulCount;
+        private final int processedImages;
+        private final int skippedImages;
     }
 
     /**

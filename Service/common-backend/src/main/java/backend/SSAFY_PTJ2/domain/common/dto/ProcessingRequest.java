@@ -54,7 +54,7 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      * 생성자 - 하위 클래스에서 사용
      */
     protected ProcessingRequest(String requestId, RequestType type, Priority priority,
-                              LocalDateTime timestamp, String sessionId, String elementId, String pageUrl) {
+                                LocalDateTime timestamp, String sessionId, String elementId, String pageUrl) {
         this.requestId = requestId;
         this.type = type;
         this.priority = priority;
@@ -91,7 +91,7 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      * 처리 우선순위 열거형
      */
     public enum Priority {
-        VIEWPORT(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
+        HIGH(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
         NORMAL(2);       // 일반 컨텐츠
 
         private final int level;
