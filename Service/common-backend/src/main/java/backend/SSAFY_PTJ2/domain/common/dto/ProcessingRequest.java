@@ -73,7 +73,9 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
     public int compareTo(ProcessingRequest other) {
         int p = Integer.compare(this.priority.getLevel(), other.priority.getLevel());
         if (p != 0) return p;
-        return this.timestamp.compareTo(other.timestamp);
+        int t = this.timestamp.compareTo(other.timestamp);
+        if (t != 0) return t;
+        return this.requestId.compareTo(other.requestId);
     }
 
     /**

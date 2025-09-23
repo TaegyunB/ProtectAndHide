@@ -6,11 +6,15 @@ import backend.SSAFY_PTJ2.domain.common.service.AIAnalysisClient;
 import backend.SSAFY_PTJ2.domain.common.service.ProcessingScheduler;
 import jakarta.annotation.PreDestroy;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +29,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.Comparator;
 
 /**
  * 동기 처리 스케줄러 구현체 - 개발자 C 담당
@@ -51,23 +54,20 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
     @Value("${scheduler.text.max-queue-size:1000000}")
     private int textMaxQueueSize;
 
+    // 타입별 적재량 상한(큐에 있거나 실행 중인 건 전부 포함)
+    private Semaphore imagePermits;
+    private Semaphore textPermits;
+
     // TODO: 개발자 C가 AI 클라이언트 의존성 추가
     // 클라이언트 개발 완료되면 추가할 것
     // private final ImageAIClient imageAIClient;
     // private final TextAIClient textAIClient;
 
-    /**
-     * 우선순위 비교자: HIGH > NORMAL, 같은 우선순위면 요청 시간 순
-     */
-    private static final Comparator<ProcessingRequest> PRIORITY_COMPARATOR =
-            Comparator.<ProcessingRequest>comparingInt(r -> r.getPriority() == ProcessingRequest.Priority.HIGH ? 0 : 1)
-                    .thenComparing(ProcessingRequest::getTimestamp);
-
     // AI 컨테이너별 분리된 우선순위 큐
     private final PriorityBlockingQueue<ProcessingRequest> imageQueue =
-            new PriorityBlockingQueue<>(100, PRIORITY_COMPARATOR);
+            new PriorityBlockingQueue<>(100);
     private final PriorityBlockingQueue<ProcessingRequest> textQueue  =
-            new PriorityBlockingQueue<>(100, PRIORITY_COMPARATOR);
+            new PriorityBlockingQueue<>(100);
 
     // AI 컨테이너별 락 (동시 처리 방지)
     private final ReentrantLock imageAILock = new ReentrantLock();
@@ -92,6 +92,11 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
     //@PostConstruct
     @EventListener(ApplicationReadyEvent.class)
     void startWorkers() {
+        // 1) 세마포어 초기화 — 상한을 설정값으로
+        imagePermits = new Semaphore(imageMaxQueueSize, false);
+        textPermits  = new Semaphore(textMaxQueueSize,  false);
+
+        // 2) 워커 시작
         imageWorkerExecutor = Executors.newSingleThreadExecutor(new NamedThreadFactory("image-worker"));
         textWorkerExecutor  = Executors.newSingleThreadExecutor(new NamedThreadFactory("text-worker"));
 
@@ -141,18 +146,22 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         }
 
         try {
-            // 큐 용량 초과시 즉시 거절
-            PriorityBlockingQueue<ProcessingRequest> targetQ = getQueueForRequestType(request.getType());
-            int cap = (request.getType() == ProcessingRequest.RequestType.IMAGE_ANALYSIS)
-                    ? imageMaxQueueSize : textMaxQueueSize;
-            if (targetQ.size() >= cap) {
+            // ---- 타입별 세마포어에서 permit 선점 ----
+            Semaphore sem = (request.getType() == ProcessingRequest.RequestType.IMAGE_ANALYSIS)
+                    ? imagePermits : textPermits;
+            if (sem == null) {
+                throw new ProcessingException("세마포어 미초기화", "INIT_ERROR", request.getType(), null);
+            }
+            if (!sem.tryAcquire()) { // 즉시 거절
                 pending.remove(request.getRequestId());
                 throw new ProcessingException("큐 용량 초과", "Q_CAP_EXCEEDED", request.getType(), null);
             }
 
-            // 인덱싱(세션/URL 기준 취소용)
-            indexByReqId.put(request.getRequestId(),
-                    new ReqIndex(request.getSessionId(), request.getPageUrl(), request.getType()));
+            // 취소/반납용 메타 등록
+            this.indexByReqId.put(
+                    request.getRequestId(),
+                    new ReqIndex(request.getSessionId(), request.getPageUrl(), request.getType())
+            );
 
             // 2) 타입별 우선순위 큐에 넣음
             enqueueRequest(request);
@@ -171,10 +180,6 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
             Throwable cause = ee.getCause() != null ? ee.getCause() : ee;
             if (cause instanceof ProcessingException pe) throw pe;
             throw new ProcessingException("실행 실패", "EXEC_FAIL", request.getType(), cause);
-        } finally {
-            // 누수 방지
-            pending.remove(request.getRequestId(), fut);
-            indexByReqId.remove(request.getRequestId());
         }
     }
 
@@ -189,6 +194,8 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
 
                 // 취소/타임아웃 등으로 대기자가 없으면 스킵
                 if (!pending.containsKey(next.getRequestId())) {
+                    ReqIndex meta = indexByReqId.remove(next.getRequestId());
+                    if (meta != null) releasePermitByMeta(meta);
                     log.debug("Skip stale req id={}", next.getRequestId());
                     continue;
                 }
@@ -223,19 +230,37 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         log.warn("워커 종료(type={})", type);
     }
 
+    // ---- permit 반납 헬퍼 ----
+    private void releasePermitByMeta(ReqIndex meta) {
+        if (meta == null) return;
+        Semaphore sem = (meta.type() == ProcessingRequest.RequestType.IMAGE_ANALYSIS)
+                ? this.imagePermits : this.textPermits;
+        if (sem != null) {
+            sem.release();
+        }
+    }
+
     // ---- Future 완료/실패 헬퍼 ----
     private void completeFuture(String requestId, ProcessingResult result) {
-        CompletableFuture<ProcessingResult> fut = pending.remove(requestId);
-        indexByReqId.remove(requestId);
-        if (fut != null) fut.complete(result);
-        else log.warn("pending future 없음 - id={}", requestId);
+        CompletableFuture<ProcessingResult> fut = this.pending.remove(requestId);
+        ReqIndex meta = this.indexByReqId.remove(requestId);
+        releasePermitByMeta(meta);
+        if (fut != null) {
+            fut.complete(result);
+        } else {
+            log.debug("pending future 없음(이미 취소/완료) - id={}", requestId);
+        }
     }
 
     private void completeException(String requestId, ProcessingException ex) {
-        CompletableFuture<ProcessingResult> fut = pending.remove(requestId);
-        indexByReqId.remove(requestId);
-        if (fut != null) fut.completeExceptionally(ex);
-        else log.warn("pending future 없음(예외전달 실패) - id={}", requestId);
+        CompletableFuture<ProcessingResult> fut = this.pending.remove(requestId);
+        ReqIndex meta = this.indexByReqId.remove(requestId);
+        releasePermitByMeta(meta);
+        if (fut != null) {
+            fut.completeExceptionally(ex);
+        } else {
+            log.debug("pending future 없음(이미 취소/완료) - id={}", requestId);
+        }
     }
 
     // ======= 현재 테스트/개발용 더미 결과 =======
@@ -317,14 +342,22 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
     @Override
     public boolean cancelRequest(String requestId) {
         log.info("요청 취소 시도 - 요청 ID: {}", requestId);
+
         CompletableFuture<ProcessingResult> fut = pending.remove(requestId);
-        indexByReqId.remove(requestId);
+        ReqIndex meta = this.indexByReqId.remove(requestId);
         boolean removed = removeFromQueuesById(requestId);
-        if (fut != null) {
-            fut.completeExceptionally(new ProcessingException("요청 취소됨", "CANCELLED", null, null));
+
+        if (meta != null && (removed || fut != null)) {
+            releasePermitByMeta(meta); // 큐 또는 실행 중이던 건만 반납
         }
-        if (removed || fut != null) {
+        if (fut != null) {
+            ProcessingRequest.RequestType type = (meta != null) ? meta.type() : null;
+            fut.completeExceptionally(new ProcessingException("요청 취소됨", "CANCELLED", type, null));
             log.info("취소 완료 - 요청 ID: {}", requestId);
+            return true;
+        }
+        if (removed) {
+            log.info("큐에서 요청 제거 - 요청 ID: {}", requestId);
             return true;
         }
         log.warn("취소 실패(대상 없음) - 요청 ID: {}", requestId);
@@ -343,22 +376,28 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
 
     private int cancelInternal(String sessionId, String pageUrlOrNull, String code) {
         // 1) 인덱스에서 대상 requestId 집계
-        var toCancel = indexByReqId.entrySet().stream()
-                .filter(e -> sessionId.equals(e.getValue().sessionId)
-                        && (pageUrlOrNull == null || pageUrlOrNull.equals(e.getValue().pageUrl)))
-                .map(e -> new Object(){ final String id = e.getKey(); final ReqIndex meta = e.getValue(); })
+        List<Entry<String, ReqIndex>> toCancel = this.indexByReqId.entrySet()
+                .stream()
+                .filter(e -> sessionId.equals(e.getValue().sessionId())
+                        && (pageUrlOrNull == null || pageUrlOrNull.equals(e.getValue().pageUrl())))
                 .toList();
 
         // 2) 큐에서 제거 + 대기 Future 예외 완료(즉시 해제)
         int cancelled = 0;
-        for (var entry : toCancel) {
-            removeFromQueuesById(entry.id); // 큐에 있으면 제거
-            indexByReqId.remove(entry.id);  // 인덱스 제거
-            CompletableFuture<ProcessingResult> fut = pending.remove(entry.id);
+        for (Map.Entry<String, ReqIndex> entry : toCancel) {
+            String id = entry.getKey();
+            ReqIndex meta = entry.getValue();
+
+            boolean removedFromQ = removeFromQueuesById(id);
+            CompletableFuture<ProcessingResult> fut = this.pending.remove(id);
+            this.indexByReqId.remove(id);
+
+            if (meta != null && (removedFromQ || fut != null)) {
+                releasePermitByMeta(meta); // <- 반납
+            }
             if (fut != null) {
-                fut.completeExceptionally(new ProcessingException(
-                        "즉시 취소됨", "CANCELLED_" + code,
-                        entry.meta != null ? entry.meta.type : null, null));
+                ProcessingRequest.RequestType type = (meta != null) ? meta.type() : null;
+                fut.completeExceptionally(new ProcessingException("즉시 취소됨", "CANCELLED_" + code, type, null));
                 cancelled++;
             }
         }
