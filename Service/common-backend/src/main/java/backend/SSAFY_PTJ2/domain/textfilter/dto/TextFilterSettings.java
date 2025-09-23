@@ -14,6 +14,7 @@ import java.io.Serializable;
 public class TextFilterSettings implements Serializable {
     private String sessionId;
     private Set<TextLabels> enabledFilters;
+    private boolean originalViewEnabled;
 
     public boolean shouldFilter(TextLabels label) {
         return enabledFilters != null && enabledFilters.contains(label);

@@ -32,6 +32,7 @@ public class UserSettingsDto {
     @NoArgsConstructor
     public static class FilterImage {
         private boolean enabled;
+        private boolean originalViewEnabled;
         private List<ImageLabels> categories;
     }
 
@@ -39,6 +40,7 @@ public class UserSettingsDto {
     @NoArgsConstructor
     public static class FilterText {
         private boolean enabled;
+        private boolean originalViewEnabled;
         private List<TextLabels> categories;
     }
 

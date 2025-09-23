@@ -13,6 +13,7 @@ import java.util.Set;
 public class ImageFilterSettings {
     private String sessionId;
     private Set<ImageLabels> enabledFilters;
+    private boolean originalViewEnabled;
 
     public boolean shouldFilter(ImageLabels label) {
         return enabledFilters != null && enabledFilters.contains(label);

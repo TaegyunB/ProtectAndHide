@@ -62,7 +62,9 @@ public class SettingsHandler {
                     Set<ImageLabels> imageFilters = new HashSet<>(
                             dto.getSettings().getFilterImage().getCategories()
                     );
-                    sessionFilterService.saveImageFilterSettings(sessionId, imageFilters);
+                    boolean originalViewEnabled = dto.getSettings().getFilterImage().isOriginalViewEnabled();
+
+                    sessionFilterService.saveImageFilterSettings(sessionId, imageFilters, originalViewEnabled);
                 }
 
                 // 텍스트 필터 저장
@@ -72,9 +74,10 @@ public class SettingsHandler {
                     Set<TextLabels> textFilters = new HashSet<>(
                             dto.getSettings().getFilterText().getCategories()
                     );
-                    sessionFilterService.saveTextFilterSettings(sessionId, textFilters);
-                }
+                    boolean originalViewEnabled = dto.getSettings().getFilterText().isOriginalViewEnabled();
 
+                    sessionFilterService.saveTextFilterSettings(sessionId, textFilters, originalViewEnabled);
+                }
                 log.info("사용자 설정 저장 완료: {}", sessionId);
 
                 // settings-saved 응답 전송

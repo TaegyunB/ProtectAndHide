@@ -36,21 +36,23 @@ public class SessionFilterService {
 
     // ==================== 이미지 필터 ====================
 
-    public void saveImageFilterSettings(String sessionId, Set<ImageLabels> enabledFilters) {
-        ImageFilterSettings settings = new ImageFilterSettings(sessionId, enabledFilters);
+    public void saveImageFilterSettings(String sessionId, Set<ImageLabels> enabledFilters, boolean originalViewEnabled) {
+        ImageFilterSettings settings = new ImageFilterSettings(sessionId, enabledFilters, originalViewEnabled);
 
         if (useRedis) {
             try {
                 String key = IMAGE_FILTER_KEY_PREFIX + sessionId;
                 redisTemplate.opsForValue().set(key, settings, sessionTtlHours, TimeUnit.HOURS);
-                log.info("[Redis] Saved image filter for session {}: {}", sessionId, enabledFilters);
+                log.info("[Redis] Saved image filter for session {}: filters={}, originalView={}",
+                        sessionId, enabledFilters, originalViewEnabled);
             } catch (Exception e) {
                 log.error("[Redis] Failed, using local cache", e);
                 localCache.put(IMAGE_FILTER_KEY_PREFIX + sessionId, settings);
             }
         } else {
             localCache.put(IMAGE_FILTER_KEY_PREFIX + sessionId, settings);
-            log.info("[Local] Saved image filter for session {}: {}", sessionId, enabledFilters);
+            log.info("[Local] Saved image filter for session {}: filters={}, originalView={}",
+                    sessionId, enabledFilters, originalViewEnabled);
         }
     }
 
@@ -72,7 +74,7 @@ public class SessionFilterService {
         if (localValue instanceof ImageFilterSettings) {
             return (ImageFilterSettings) localValue;
         }
-        return new ImageFilterSettings(sessionId, Set.of());
+        return new ImageFilterSettings(sessionId, Set.of(), false);
     }
 
     public void deleteImageFilterSettings(String sessionId) {
@@ -89,21 +91,23 @@ public class SessionFilterService {
 
     // ==================== 텍스트 필터 ====================
 
-    public void saveTextFilterSettings(String sessionId, Set<TextLabels> enabledFilters) {
-        TextFilterSettings settings = new TextFilterSettings(sessionId, enabledFilters);
+    public void saveTextFilterSettings(String sessionId, Set<TextLabels> enabledFilters, boolean originalViewEnabled) {
+        TextFilterSettings settings = new TextFilterSettings(sessionId, enabledFilters, originalViewEnabled);
 
         if (useRedis) {
             try {
                 String key = TEXT_FILTER_KEY_PREFIX + sessionId;
                 redisTemplate.opsForValue().set(key, settings, sessionTtlHours, TimeUnit.HOURS);
-                log.info("[Redis] Saved text filter for session {}: {}", sessionId, enabledFilters);
+                log.info("[Redis] Saved text filter for session {}: filters={}, originalView={}",
+                        sessionId, enabledFilters, originalViewEnabled);
             } catch (Exception e) {
                 log.error("[Redis] Failed to save text filter, using local cache", e);
                 localCache.put(TEXT_FILTER_KEY_PREFIX + sessionId, settings);
             }
         } else {
             localCache.put(TEXT_FILTER_KEY_PREFIX + sessionId, settings);
-            log.info("[Local] Saved text filter for session {}: {}", sessionId, enabledFilters);
+            log.info("[Local] Saved text filter for session {}: filters={}, originalView={}",
+                    sessionId, enabledFilters, originalViewEnabled);
         }
     }
 
@@ -126,7 +130,7 @@ public class SessionFilterService {
             return (TextFilterSettings) localValue;
         }
 
-        return new TextFilterSettings(sessionId, Set.of());
+        return new TextFilterSettings(sessionId, Set.of(), false);
     }
 
     public void deleteTextFilterSettings(String sessionId) {
