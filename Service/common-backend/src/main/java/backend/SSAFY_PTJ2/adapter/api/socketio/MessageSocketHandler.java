@@ -11,6 +11,7 @@ package backend.SSAFY_PTJ2.adapter.api.socketio;
  *
  * Socket 서버 시작은 infrastructure.websocket.SocketIOServerManager에서 담당합니다.
  */
+@Deprecated
 public class MessageSocketHandler {
     // 이 클래스는 제거 예정입니다.
     // 새로운 카테고리별 핸들러를 사용해주세요.

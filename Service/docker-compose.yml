@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  redis:
+    build:
+      context: ./redis
+      dockerfile: Dockerfile
+
+    container_name: JAH-redis
+
+    ports:
+      - "6379:6379"
+
+    networks:
+      - app-network
+
+    restart: unless-stopped
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+
+
+  common-backend:
+    build:
+      context: ./common-backend
+      dockerfile: Dockerfile
+
+    container_name: JAH-backend
+
+    ports:
+      - "8080:8080"
+
+    environment:
+      - SPRING_PROFILES_ACTIVE=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - USE_REDIS=true
+
+    depends_on:
+      redis:
+        condition: service_healthy
+
+    networks:
+      - app-network
+
+    restart: unless-stopped
+
+
+
+networks:
+  app-network:
+    driver: bridge

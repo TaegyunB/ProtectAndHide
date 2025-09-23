@@ -43,10 +43,10 @@ public class ImageAIClient implements AIAnalysisClient {
 
             return AnalysisResult.builder()
                 .success(true)
-                .isHateful(false)
-                .confidenceScore(0.95)
-                .detectedCategories(java.util.List.of())
-                .hatefulRegions(java.util.List.of())
+//                .isHateful(false)
+//                .confidenceScore(0.95)
+//                .detectedCategories(java.util.List.of())
+//                .hatefulRegions(java.util.List.of())
                 .build();
 
         } catch (InterruptedException e) {

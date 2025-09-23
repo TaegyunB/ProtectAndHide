@@ -2,8 +2,8 @@
 # Spring Boot 백엔드 서비스용 Dockerfile - 멀티스테이지 빌드
 # =============================================================================
 
-# Stage 1: 빌드 환경 (Gradle + JDK 21)
-FROM gradle:8.9-jdk21-alpine AS builder
+# Stage 1: 빌드 환경 (Gradle + JDK 17)
+FROM gradle:8.9-jdk17-alpine AS builder
 
 # 빌드용 작업 디렉토리 설정
 WORKDIR /workspace
@@ -18,8 +18,8 @@ RUN gradle --no-daemon bootJar -x test
 # Stage 2: 런타임 환경 (JRE 21 Alpine)
 # =============================================================================
 
-# Eclipse Temurin JRE 21 Alpine 이미지 사용 (OpenJDK 권장 배포판)
-FROM eclipse-temurin:21-jre-alpine
+# Eclipse Temurin JRE 17 Alpine 이미지 사용 (OpenJDK 권장 배포판)
+FROM eclipse-temurin:17-jre-alpine
 
 # 한국 시간대 설정을 위한 패키지 설치
 # 시스템 시간을 한국 표준시로 설정

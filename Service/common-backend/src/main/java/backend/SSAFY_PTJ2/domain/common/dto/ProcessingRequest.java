@@ -91,7 +91,7 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      * 처리 우선순위 열거형
      */
     public enum Priority {
-        VIEWPORT(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
+        HIGH(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
         NORMAL(2);       // 일반 컨텐츠
 
         private final int level;
