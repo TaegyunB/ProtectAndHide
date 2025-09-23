@@ -40,10 +40,10 @@ public class TextAIClient implements AIAnalysisClient {
         // 임시 구현 (개발자 B가 실제 HTTP 통신 로직으로 대체)
         return AnalysisResult.builder()
             .success(true)
-            .isHateful(false)
-            .confidenceScore(0.90)
-            .detectedCategories(java.util.List.of())
-            .hatefulRanges(java.util.List.of())
+//            .isHateful(false)
+//            .confidenceScore(0.90)
+//            .detectedCategories(java.util.List.of())
+//            .hatefulRanges(java.util.List.of())
             .build();
     }
 

@@ -10,6 +10,7 @@ package backend.SSAFY_PTJ2.global;
  * - 카테고리별 핸들러들: @PostConstruct에서 이벤트 리스너 등록
  * - 서버 시작: 모든 핸들러 등록 후 SocketIOServerManager에서 시작
  */
+@Deprecated
 public class SocketIOServerRunner {
     // 이 클래스는 제거 예정입니다.
     // infrastructure.websocket.SocketIOServerManager를 사용해주세요.
