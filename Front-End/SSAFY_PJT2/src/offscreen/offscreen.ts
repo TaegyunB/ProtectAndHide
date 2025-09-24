@@ -1,5 +1,5 @@
 // src/offscreen/offscreen.ts
-import type { IpcEnvelope,TextBatchPayload, DecisionsPayload } from "../types/realtime";
+import type { IpcEnvelope, TextBatchPayload, DecisionsPayload } from "../types/realtime";
 import { websocket } from "./ws/socket";
 
 // import { IPC_TOPICS } from "../content/ipc/events";
@@ -8,14 +8,15 @@ import { websocket } from "./ws/socket";
 
 declare global {
   interface Window {
-    sio: import("socket.io-client").Socket;
+    sio: SocketIOClient.Socket;
     sioPing: (note?: string) => void;
   }
 }
 
-window.sio = websocket;
-window.sioPing = (note = "manual") => websocket.emit("ping", { note, t: Date.now() });
-websocket.on("pong", (d) => console.log("[OFF] PONG", d));
+const sio: any = websocket;
+
+window.sio = sio;
+window.sioPing = (note = "manual") => sio.emit("ping", { note, t: Date.now() });
 
 // ---- Offscreen: maintain WS & relay batches + ping/pong ----
 console.log("[OFF] loaded");
@@ -40,28 +41,31 @@ function relayToBG(topic: IpcEnvelope["topic"], data: unknown, tabId?: number) {
 const reqTab = new Map<string, number>();
 
 // ---------- Socket.IO wiring (emit/on) ----------
-websocket.on("connect", () => {
-  console.log("[OFF] Socket.IO connected", websocket.id);
+sio.on("connect", () => {
+  const id = sio.id || sio.io?.engine?.id || "(no-id)"; // v2에서 id 접근 안전화
+  console.log("[OFF] Socket.IO connected", id);
 });
-websocket.on("connect_error", (err) => {
+
+sio.on("connect_error", (err: any) => {
   console.error("[OFF] socket connect_error:", err?.message || err);
 });
-websocket.on("reconnect", (n) => {
+
+// 타입 경고 피하려고 as any
+(sio as any).on("reconnect", (n: number) => {
   console.log("[OFF] socket reconnect attempt:", n);
 });
 
 // 서버 → 오프스크린 → BG
-websocket.on("pong", (d: any) => {
+sio.on("pong", (d: any) => {
+  console.log("[OFF] PONG", d);
   relayToBG("OFFSCREEN:PONG", d);
 });
-websocket.on("config", (cfg: any) => {
-  relayToBG("OFFSCREEN:CONFIG", cfg);
-});
-websocket.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
-  let tabId: number | undefined = undefined;
+sio.on("config", (cfg: any) => relayToBG("OFFSCREEN:CONFIG", cfg));
+sio.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
+  let tabId: number | undefined;
   if (payload?.reqId && reqTab.has(payload.reqId)) {
     tabId = reqTab.get(payload.reqId);
-    reqTab.delete(payload.reqId); // 메모리 정리
+    reqTab.delete(payload.reqId);
   }
   console.log(`[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${payload?.reqId}`);
   relayToBG("OFFSCREEN:DECISIONS", payload, tabId);
