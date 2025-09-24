@@ -67,6 +67,9 @@ export type TextAnalysisItem = {
 
 export type TextAnalysisRequest = {
   items: TextAnalysisItem[];
+  reqId?: string;     // ← 추가: 라우팅/디버깅용
+  ts?: number;        // ← 추가: 디버깅용(보낸 시각)
+  url?: string;       // ← 추가: 페이지 URL
 };
 
 export type FilteredIndex = {
@@ -84,8 +87,21 @@ export type TextAnalysisResultItem = {
   processingTime: number; // ms
 };
 
+// export type TextAnalysisResponse = {
+//   processingTime: number; // ms (배치 총합)
+//   processedAt: string;    // ISO8601 (UTC)
+//   results: TextAnalysisResultItem[];
+// };
+
 export type TextAnalysisResponse = {
-  processingTime: number; // ms (배치 총합)
-  processedAt: string;    // ISO8601 (UTC)
-  results: TextAnalysisResultItem[];
+  results: Array<{
+    elementId: string;
+    originalLength: number;
+    filteredIndexes: Array<{ start: number; end: number; matchText?: string }>;
+    processedAt?: number;
+    processingTime?: number;
+  }>;
+  reqId?: string;     // ← 추가: 라우팅 위해 그대로 되돌려 받음
+  processedAt?: number;
+  processingTime?: number;
 };

@@ -37,24 +37,46 @@ function applyBlur(resp: TextAnalysisResponse) {
   console.log("[CONTENT] ← text-analysis:result",
     { total: resp.results.length, batchMs: resp.processingTime, at: resp.processedAt });
 
+    console.groupCollapsed("[CONTENT] text-analysis items");
+
+
   for (const item of resp.results) {
-    const el = document.getElementById(item.elementId) || document.querySelector(item.elementId);
+    const el = document.getElementById(item.elementId) || safeQuery(item.elementId);
+    const ranges: FilteredIndex[] = (item.filteredIndexes ?? []) as FilteredIndex[];
+    const texts  = ranges.map((x: any) => x.matchText).filter(Boolean) as string[];
+
+    // 👇 아이템별 상세 로그
+    console.log("[CONTENT] item", {
+      elementId: item.elementId,
+      foundElement: !!el,
+      originalLength: item.originalLength,
+      rangesCount: ranges.length,
+      ranges: ranges.map(r => ({ start: r.start, end: r.end, matchText: (r as any).matchText })),
+      processedAt: item.processedAt,
+      processingTime: item.processingTime,
+      // 선택자로 들어온 케이스 대비 프리뷰
+      selectorPreview: item.elementId?.startsWith("#") || item.elementId?.startsWith(".") ? item.elementId : undefined,
+      matchPreview: texts.slice(0, 5),
+    });
+    
+    
     if (!el) continue;
 
-    const ranges = normalizeRanges(item.filteredIndexes || []);
-    const texts  = (item.filteredIndexes || []).map(x => (x as any).matchText).filter(Boolean) as string[];
+    const normalized = normalizeRanges(ranges);
 
     // 1) 먼저 문자열 매칭으로 래핑 (innerText/공백 차이에 가장 강함)
     let wrappedAny = false;
+
     if (texts.length) {
       try { wrappedAny = wrapByStringMatches(el, texts); } catch {}
     }
 
     // 2) 그래도 못 찾은 게 남으면 오프셋 기반 폴백
-    if (!wrappedAny && ranges.length) {
+    if (!wrappedAny && normalized.length) {
       try { wrapRangesInElement(el, ranges); } catch (e) { console.warn("[CONTENT] wrapRangesInElement failed:", e); }
     }
   }
+  console.groupEnd();
 }
 
 /** 문자열 목록을 el 내부에서 찾아 모두 <span class="cv-blur-sent">로 감싼다(대소문자 무시). */
@@ -213,3 +235,8 @@ function normalizeRanges(ranges: FilteredIndex[]): Array<{start: number; end: nu
   return merged;
 }
 
+function safeQuery(sel?: string | null): Element | null {
+  if (!sel || typeof sel !== "string") return null;
+  try { return document.querySelector(sel); }
+  catch { return null; }
+}

@@ -15,12 +15,8 @@
     "jwt-decode": "^4.0.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-<<<<<<< HEAD
-    "socket.io-client": "^4.8.1"
-=======
     "socket.io-client": "2.4.0",
     "@types/socket.io-client": "1.4.36"
->>>>>>> 843ef94a2958cd20dddea033e7104b15d4f89498
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.2.0",

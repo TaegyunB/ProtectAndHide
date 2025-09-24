@@ -92,6 +92,13 @@ bgPort.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
         tabId: msg.tabId,
       });
 
+      console.log("[OFF] → text-analysis PAYLOAD", {
+        count: payload?.items?.length ?? 0,
+        approxBytes: (() => { try { return new Blob([JSON.stringify(payload)]).size } catch { return 0 } })(),
+        firstItem: payload?.items?.[0],          // ← 첫 원소 미리보기
+        sample3: payload?.items?.slice(0, 3),    // ← 앞 3개 확인
+      });
+
       sio.emit("text-analysis", payload);
       break;
     }
@@ -120,6 +127,30 @@ sio.on("text-analysis:result", (data: TextAnalysisResponse & { reqId?: string })
     tabId,
   });
 
+  console.log("[OFF] ← text-analysis:result RAW", data); // 추가
+
+  try {
+  if (Array.isArray((data as any)?.results)) {
+    console.groupCollapsed("[OFF] text-analysis:result items");
+    (data as any).results.forEach((r: any, i: number) => {
+      const ranges = Array.isArray(r.filteredIndexes) ? r.filteredIndexes.map((x: any) => ({
+        start: x.start, end: x.end, matchText: x.matchText
+      })) : [];
+      console.log(`[OFF]   #${i}`, {
+        elementId: r.elementId,
+        originalLength: r.originalLength,
+        rangesCount: ranges.length,
+        ranges,
+        processedAt: r.processedAt,
+        processingTime: r.processingTime,
+      });
+    });
+    console.groupEnd();
+  }
+} catch (e) {
+  console.warn("[OFF] item logging failed:", e);
+}
+
   relayToBG(IPC_TOPICS.DECISIONS, data, tabId);
 });
 
@@ -137,4 +168,9 @@ export function ping() {
 
 bgPort.onDisconnect.addListener(() => {
   console.warn("[OFF] BG port disconnected");
+});
+
+
+(sio as any).onAny?.((event: string, ...args: any[]) => {
+  console.log("[OFF] onAny:", event, args?.[0]?.reqId, args?.[0]);
 });
