@@ -32,7 +32,7 @@ public class ImageAIWebClient implements ImageAIClient {
      *
      * 🔗 AI 컨테이너 엔드포인트: POST /predict/batch
      * 📝 요청 형태: Multipart Form Data (여러 이미지 파일)
-     * 📡 통신 설정: application.yml의 ai.image.base-url (기본: http://localhost:8002)
+     * 📡 통신 설정: application.yml의 ai.image.base-url (기본: http://localhost:8001)
      * 🔄 재시도: 최대 3회, 200ms 간격, 30% 지터
      */
     @Override

@@ -8,6 +8,10 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
 /**
  * 처리 후 유즈케이스 구현체 - 개발자 D 담당
  *
@@ -59,13 +63,53 @@ public class PostProcessingUseCaseImpl implements PostProcessingUseCase {
         log.debug("응답 변환 - 요청 ID: {}, 처리시간: {}ms, 캐시: {}",
             originalRequest.getRequestId(), processingTimeMs, fromCache);
 
-        // TODO: 개발자 D가 응답 변환 로직 구현
+        // 임시 구현: ACK 응답 형식으로 변환 (사용자 설정 무시, hateful = shouldBlur)
+        Map<String, Object> ackResponseData = createTempAckResponse(analysisResult, processingTimeMs);
+
         return ProcessingResult.builder()
             .requestId(originalRequest.getRequestId())
             .success(true)
+            .completedAt(LocalDateTime.now())
+            .analysisResult(analysisResult)
+            .postProcessedData(ackResponseData) // ACK 응답용 데이터
             .processingTimeMs(processingTimeMs)
             .fromCache(fromCache)
             .build();
+    }
+
+    /**
+     * 임시 구현: AnalysisResult를 ACK 응답 형식으로 변환
+     * 사용자 설정은 무시하고 hateful = shouldBlur로 단순 변환
+     */
+    private Map<String, Object> createTempAckResponse(AnalysisResult analysisResult, long processingTimeMs) {
+        List<Map<String, Object>> results = new ArrayList<>();
+
+        if (analysisResult != null && analysisResult.getImageResults() != null) {
+            for (AnalysisResult.ImageAnalysisItem imageItem : analysisResult.getImageResults()) {
+                Map<String, Object> resultItem = new HashMap<>();
+                resultItem.put("elementId", imageItem.getImageId());
+                resultItem.put("shouldBlur", imageItem.isHateful()); // 임시: hateful = shouldBlur
+                resultItem.put("confidence", imageItem.getConfidenceScore());
+
+                // primaryCategory: shouldBlur가 true면 첫 번째 카테고리, false면 null
+                String primaryCategory = null;
+                if (imageItem.isHateful() &&
+                    imageItem.getDetectedCategories() != null &&
+                    !imageItem.getDetectedCategories().isEmpty()) {
+                    primaryCategory = imageItem.getDetectedCategories().get(0);
+                }
+                resultItem.put("primaryCategory", primaryCategory);
+
+                results.add(resultItem);
+            }
+        }
+
+        Map<String, Object> ackResponse = new HashMap<>();
+        ackResponse.put("processingTime", processingTimeMs);
+        ackResponse.put("processedAt", java.time.Instant.now().toString());
+        ackResponse.put("results", results);
+
+        return ackResponse;
     }
 
     @Override

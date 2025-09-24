@@ -148,7 +148,7 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         // 2. AI 클라이언트들의 상태 확인
         // 3. 락 상태 점검 (데드락 방지)
 
-        return true; // 임시 구현
+        return false; // 스케줄러 미완성 상태 - 완성되면 true로 변경
     }
 
     /**
@@ -195,7 +195,52 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         //     case IMAGE_ANALYSIS -> imageAIClient;
         //     case TEXT_ANALYSIS -> textAIClient;
         // };
-        return null; // 임시 구현
+
+        // ===== 임시 실행 함수 (플로우 체크 후 삭제 예정) =====
+        return createTemporaryAIClient(requestType);
+    }
+
+    /**
+     * 임시 AI 클라이언트 생성 함수
+     * 플로우 체크 완료 후 삭제 예정
+     */
+    private AIAnalysisClient createTemporaryAIClient(ProcessingRequest.RequestType requestType) {
+        return new AIAnalysisClient() {
+            @Override
+            public backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult analyze(ProcessingRequest request) throws AIAnalysisException {
+                // 임시 AnalysisResult 생성
+                if (requestType == ProcessingRequest.RequestType.IMAGE_ANALYSIS) {
+                    return backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult.builder()
+                        .success(true)
+                        .analysisType("IMAGE_ANALYSIS")
+                        .imageResults(java.util.List.of())
+                        .processingStats(backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult.ProcessingStats.builder()
+                            .totalRequested(1).successfullyProcessed(1).failed(0).hatefulCount(0).build())
+                        .additionalData(java.util.Map.of())
+                        .build();
+                } else {
+                    return backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult.builder()
+                        .success(true)
+                        .analysisType("TEXT_ANALYSIS")
+                        .textResults(java.util.List.of())
+                        .processingStats(backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult.ProcessingStats.builder()
+                            .totalRequested(1).successfullyProcessed(1).failed(0).hatefulCount(0).build())
+                        .additionalData(java.util.Map.of())
+                        .build();
+                }
+            }
+
+            @Override
+            public boolean isHealthy() { return true; }
+
+            @Override
+            public boolean supportsRequestType(ProcessingRequest.RequestType type) { return true; }
+
+            @Override
+            public ClientInfo getClientInfo() {
+                return new ClientInfo("TEMP_CLIENT", "localhost", "v1.0", 30000, true);
+            }
+        };
     }
 
     /**
@@ -223,12 +268,15 @@ public class SynchronousProcessingScheduler implements ProcessingScheduler {
         // 2. PostProcessingUseCase 호출
         // 3. 결과 반환
 
+        // ===== 임시 실행 함수 (플로우 체크 후 삭제 예정) =====
+        backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult analysisResult = client.analyze(request);
+
         long processingTime = System.currentTimeMillis() - startTime;
 
-        // 임시 구현
         return ProcessingResult.builder()
             .requestId(request.getRequestId())
             .success(true)
+            .analysisResult(analysisResult)
             .processingTimeMs(processingTime)
             .fromCache(false)
             .build();
