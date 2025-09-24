@@ -1,5 +1,7 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
+import backend.SSAFY_PTJ2.adapter.api.dto.SettingsUpdateDto;
+import backend.SSAFY_PTJ2.application.ProcessingOrchestrator;
 import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
@@ -35,6 +37,7 @@ public class SettingsHandler {
     private final SocketIOServer socketIOServer;
     private final SessionFilterService sessionFilterService;
     private final ObjectMapper objectMapper;
+    private final ProcessingOrchestrator processingOrchestrator;
 
     @PostConstruct
     public void registerEventListeners() {
@@ -97,17 +100,13 @@ public class SettingsHandler {
      * 사용자 설정 변경 요청
      */
     private void registerSettingsUpdateListener() {
-        DataListener<Object> onSettingsUpdate = (client, data, ackSender) -> {
+        DataListener<SettingsUpdateDto> onSettingsUpdate = (client, data, ackSender) -> {
             log.info("설정 업데이트 요청: {} from {}", data, client.getSessionId());
             try {
-                // TODO: 설정 업데이트 검증 및 처리 로직
-                // - 변경할 설정 항목 검증
                 // - 기존 설정과 병합
+
+
                 // - 데이터베이스 업데이트
-
-                validateSettingsUpdate(data);
-
-                // 설정 업데이트 처리
                 processSettingsUpdate(client.getSessionId().toString(), data);
 
                 // settings-saved 응답 전송
@@ -124,7 +123,7 @@ public class SettingsHandler {
             }
         };
 
-        socketIOServer.addEventListener("settings-update", Object.class, onSettingsUpdate);
+        socketIOServer.addEventListener("settings-update", SettingsUpdateDto.class, onSettingsUpdate);
     }
 
     /**
