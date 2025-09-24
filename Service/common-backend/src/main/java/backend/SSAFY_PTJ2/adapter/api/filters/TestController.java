@@ -12,14 +12,19 @@ import org.springframework.web.bind.annotation.*;
 import java.util.HashMap;
 import java.util.Map;
 
-@RestController
-@RequestMapping("/api/test")
-@RequiredArgsConstructor
+
+/**
+// * 실시간으로 HealthCheck를 하기 위한 테스트 컨트롤러
+ */
+
+//@RestController
+//@RequestMapping("/api/test")
+//@RequiredArgsConstructor
 public class TestController {
 
-    private final SessionFilterService sessionFilterService;
-    private final ImageAIWebClient imageAIWebClient;
-    private final TextAIWebClient textAIWebClient;
+    private SessionFilterService sessionFilterService;
+    private ImageAIWebClient imageAIWebClient;
+    private TextAIWebClient textAIWebClient;
 
     @GetMapping("/filter/image/{sessionId}")
     public ImageFilterSettings getImageFilter(@PathVariable String sessionId) {
