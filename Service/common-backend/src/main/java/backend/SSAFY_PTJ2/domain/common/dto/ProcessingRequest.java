@@ -66,7 +66,7 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
 
     /**
      * 우선순위 비교 로직
-     * 1. Priority 우선 (VIEWPORT > NORMAL)
+     * 1. Priority 우선 (HIGH > NORMAL)
      * 2. 같은 Priority면 timestamp 빠른 순
      */
     @Override
@@ -91,8 +91,8 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      * 처리 우선순위 열거형
      */
     public enum Priority {
-        HIGH(1),     // 뷰포트 내 컨텐츠 (높은 우선순위)
-        NORMAL(2);       // 일반 컨텐츠
+        HIGH(1),         // 높은 우선순위 (뷰포트 내 컨텐츠)
+        NORMAL(2);       // 일반 우선순위
 
         private final int level;
 

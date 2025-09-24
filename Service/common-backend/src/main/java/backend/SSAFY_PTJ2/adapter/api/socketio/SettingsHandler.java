@@ -102,7 +102,7 @@ public class SettingsHandler {
             try {
                 // TODO: 설정 업데이트 검증 및 처리 로직
                 // - 변경할 설정 항목 검증
-                // - 기존 설정과 병합ㅁ
+                // - 기존 설정과 병합
                 // - 데이터베이스 업데이트
 
                 validateSettingsUpdate(data);

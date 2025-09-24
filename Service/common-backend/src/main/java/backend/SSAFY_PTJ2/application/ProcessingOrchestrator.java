@@ -2,9 +2,11 @@ package backend.SSAFY_PTJ2.application;
 
 import backend.SSAFY_PTJ2.application.usecase.PostProcessingUseCase;
 import backend.SSAFY_PTJ2.application.usecase.PreProcessingUseCase;
+import backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingResult;
 import backend.SSAFY_PTJ2.domain.common.service.ProcessingScheduler;
+import backend.SSAFY_PTJ2.infrastructure.ai.adapter.ImageAIAnalysisClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,7 @@ public class ProcessingOrchestrator {
     private final PreProcessingUseCase preProcessingUseCase;
     private final PostProcessingUseCase postProcessingUseCase;
     private final ProcessingScheduler processingScheduler;
+    private final ImageAIAnalysisClient imageAIAnalysisClient;
 
     /**
      * 동기 처리 메인 플로우
@@ -94,17 +97,50 @@ public class ProcessingOrchestrator {
     }
 
     /**
-     * 이미지 요청 처리
-     * TODO: 개발자 D 구현
+     * 이미지 요청 처리 - 자동 전환 로직 적용
+     * 스케줄러 상태에 따라 자동으로 처리 방식 결정
      */
     private ProcessingResult processImageRequest(ProcessingRequest request) throws ProcessingScheduler.ProcessingException {
-        // TODO: 개발자 D가 이미지 특화 처리 로직 구현
-        // 1. 이미지 배치 데이터 검증
-        // 2. 스케줄러를 통한 이미지 AI 분석
-        // 3. 후처리 (캐시 저장, 개인설정 적용)
-
         log.debug("이미지 요청 처리 시작 - 요청 ID: {}", request.getRequestId());
-        return processingScheduler.scheduleAndProcess(request);
+
+        // 전략 1: 스케줄러 건강성 기반 자동 전환
+        if (processingScheduler.isHealthy()) {
+            // 스케줄러가 완전히 구현된 상태 - 스케줄러 사용
+            log.info("스케줄러 플로우 사용 - 요청 ID: {}", request.getRequestId());
+            return processingScheduler.scheduleAndProcess(request);
+        } else {
+            // 스케줄러 미완성 상태 - 직접 처리 플로우
+            log.info("직접 처리 플로우 사용 - 요청 ID: {}", request.getRequestId());
+            return processImageDirectly(request);
+        }
+    }
+
+    /**
+     * 이미지 직접 처리 플로우
+     * 스케줄러를 우회하여 ImageAIAnalysisClient로 직접 처리
+     * 추후 스케줄러 완성시 해당 함수는 deprecated될것임
+     */
+    private ProcessingResult processImageDirectly(ProcessingRequest request) throws ProcessingScheduler.ProcessingException {
+        try {
+            long startTime = System.currentTimeMillis();
+
+            // ImageAIAnalysisClient를 통한 직접 분석
+            AnalysisResult analysisResult =
+                imageAIAnalysisClient.analyze(request);
+
+            // PostProcessingUseCase를 통한 후처리
+            long processingTime = System.currentTimeMillis() - startTime;
+            return postProcessingUseCase.convertToResponse(request, analysisResult, processingTime, false);
+
+        } catch (Exception e) {
+            log.error("직접 처리 플로우 중 오류 발생 - 요청 ID: {}", request.getRequestId(), e);
+            throw new ProcessingScheduler.ProcessingException(
+                "직접 처리 플로우 오류: " + e.getMessage(),
+                "DIRECT_FLOW_ERROR",
+                request.getType(),
+                e
+            );
+        }
     }
 
     /**
@@ -117,8 +153,18 @@ public class ProcessingOrchestrator {
         // 2. 스케줄러를 통한 텍스트 AI 분석
         // 3. 후처리 (캐시 저장, 개인설정 적용)
 
-        log.debug("텍스트 요청 처리 시작 - 요청 ID: {}", request.getRequestId());
-        return processingScheduler.scheduleAndProcess(request);
+        log.debug("이미지 요청 처리 시작 - 요청 ID: {}", request.getRequestId());
+
+        // 전략 1: 스케줄러 건강성 기반 자동 전환
+        if (processingScheduler.isHealthy()) {
+            // 스케줄러가 완전히 구현된 상태 - 스케줄러 사용
+            log.info("스케줄러 플로우 사용 - 요청 ID: {}", request.getRequestId());
+            return processingScheduler.scheduleAndProcess(request);
+        } else {
+            // 스케줄러 미완성 상태 - 직접 처리 플로우
+            log.info("직접 처리 플로우 사용 - 요청 ID: {}", request.getRequestId());
+            return processImageDirectly(request);
+        }
     }
 
     /**

@@ -15,7 +15,7 @@ import java.util.Map;
 public class ProcessingResult {
 
     /**
-     * 원본 요청 ID (요청-응답 매칭용)
+     * 원본 요청 ID (요청-응답 매칭용) 
      */
     private final String requestId;
 
