@@ -1,41 +1,4 @@
 // src/content/ipc/listeners.ts
-
-
-// import type { IpcEnvelope, DecisionsPayload } from "../../types/realtime";
-// import { IPC_TOPICS } from "./events";
-
-// export function registerContentListeners(port: chrome.runtime.Port) {
-//   port.onMessage.addListener((msg: IpcEnvelope) => {
-//     if (msg.topic === IPC_TOPICS.DECISIONS) {
-//       applyBlurDecisions(msg.data as DecisionsPayload);
-//     }
-//   });
-// }
-
-// function applyBlurDecisions(payload: DecisionsPayload) {
-//   ensureStyle();
-//   payload.targets.forEach(t => {
-//     const el = document.querySelector(t.selector) as HTMLElement | null;
-//     if (!el) return;
-//     // 문장 안전 escape
-//     const safe = t.sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-//     const re = new RegExp(`(${safe})`, "g");
-//     el.innerHTML = el.innerHTML.replace(
-//       re,
-//       `<span class="cv-blur-sent" data-cv="1" style="filter: blur(6px)">${t.sentence}</span>`
-//     );
-//   });
-// }
-
-// function ensureStyle() {
-//   if (document.getElementById("cv-blur-style")) return;
-//   const style = document.createElement("style");
-//   style.id = "cv-blur-style";
-//   style.textContent = `.cv-blur-sent{ background: rgba(0,0,0,.15); border-radius: 4px; }`;
-//   document.documentElement.appendChild(style);
-// }
-
-// src/content/ipc/listeners.ts
 import type { IpcEnvelope, DecisionsPayload } from "../../types/realtime";
 import { IPC_TOPICS } from "./events";
 

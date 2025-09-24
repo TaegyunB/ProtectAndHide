@@ -7,22 +7,18 @@ export type IpcTopic =
   | "OFFSCREEN:PONG"
   | "OFFSCREEN:CONFIG";
 
-
-export type TextBatchItem = {
-  elementId: string;            // DOM 요소 식별자(널이면 선택자만)
-  selector: string;             // utils/querySelector.ts로 만든 쿼리
-  text: string;                 // innerText (<= 10,000자 제한)
+export type AnalyzeTextItem = { 
+  elementId: string; 
+  content: string; // innerText 원문(최대 10,000자) 
+  pageUrl: string; 
+  elementMetadata: { 
+    elementId: string; // 안정키 중복 기재 \
+    tagName: string; 
+  }; 
 };
 
-export type TextBatchPayload = {
-  url: string;
-  items: TextBatchItem[];
-  lang?: "ko" | "en" | "mixed";
-  ts: number;
-  reqId: ReqId;
-  keywords?: string[],
-  maxLen?: number,
-};
+// 서버로 보내는 실제 페이로드 = "아이템 배열" 자체 
+export type AnalyzeTextBatch = AnalyzeTextItem[];
 
 export type DecisionSentence = {
   elementId: string;
