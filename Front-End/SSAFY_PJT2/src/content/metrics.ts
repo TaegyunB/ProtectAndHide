@@ -1,4 +1,7 @@
 // // src/content/metrics.ts
+// 데이터 저장 속도 확인용(이제 안씀)
+
+
 // // Initial + Incremental(무한 스크롤) 텍스트 계측
 // declare global { interface Window { __cv_hist_patched__?: boolean } }
 

@@ -20,15 +20,6 @@ function injectStylesOnce() {
   document.documentElement.appendChild(style);
 }
 
-// function ensureWrapper(el: HTMLElement): HTMLElement {
-//   const parent = el.parentElement!;
-//   // 이미 포지셔닝 가능한 부모면 그대로 오버레이만 올려도 되지만,
-//   // 썸네일의 경우 안전하게 부모에 position을 보장
-//   if (getComputedStyle(parent).position === "static") {
-//     parent.classList.add("cv-loader-wrap");
-//   }
-//   return parent;
-// }
 
 // ✅ 커스텀 엘리먼트(태그명에 '-')는 바깥 일반 컨테이너까지 올라가서 오버레이 부착
 function findOverlayContainer(el: HTMLElement): HTMLElement {

@@ -10,35 +10,6 @@ export type IpcTopic =
   | "OFFSCREEN:IMAGE_RESULTS"
 
 
-export type TextBatchItem = {
-  elementId: string;            // DOM 요소 식별자(널이면 선택자만)
-  selector: string;             // utils/querySelector.ts로 만든 쿼리
-  text: string;                 // innerText (<= 10,000자 제한)
-};
-
-export type TextBatchPayload = {
-  url: string;
-  items: TextBatchItem[];
-  lang?: "ko" | "en" | "mixed";
-  ts: number;
-  reqId: ReqId;
-  keywords?: string[],
-  maxLen?: number,
-};
-
-export type DecisionSentence = {
-  elementId: string;
-  selector: string;
-  sentence: string;             // 블러 처리할 "문장" 원문
-  reason?: string;              // ex) "matched: 병원"
-};
-
-export type DecisionsPayload = {
-  url: string;
-  reqId: ReqId;
-  targets: DecisionSentence[];  // 문장 단위 타깃들
-};
-
 export type IpcEnvelope<Topic extends IpcTopic = IpcTopic, T = unknown> = {
   topic: Topic;
   data?: T;
@@ -47,7 +18,7 @@ export type IpcEnvelope<Topic extends IpcTopic = IpcTopic, T = unknown> = {
 };
 
 
-// 하단에 추가
+// 이미지
 export type ImageItem = {
   elementId: string;
   mimeType: string;
@@ -67,18 +38,54 @@ export type ImageBatchPayload = {
   ts: number;
   reqId: ReqId;
   images: ImageItem[];
-  // ArrayBuffer[] 는 IPC로 같이 보냄(아래 emits 참고)
+  // ArrayBuffer[] 는 IPC로 같이 보냄
 };
 
 export type ImageDecisionItem = {
   elementId: string;
   shouldBlur: boolean;
   confidence: number;
-  primaryCategory: "CR" | "AC" | "HO" | "GO" | "SE" | null;
+  primaryCategory?: "CR" | "AC" | "HO" | "GO" | "SE" | null;
 };
 
 export type ImageDecisionPayload = {
   processingTime: number;     // ms
   processedAt: string;        // ISO8601 (UTC)
   results: ImageDecisionItem[];
+};
+
+
+//텍스트
+export type TextAnalysisItem = {
+  elementId: string;
+  content: string;
+  pageUrl: string;
+  elementMetadata: {
+    tagName: string;
+  };
+};
+
+export type TextAnalysisRequest = {
+  items: TextAnalysisItem[];
+};
+
+export type FilteredIndex = {
+  start: number;
+  end: number;
+  type: "IN" | "PO" | "AD" | "SE" | "VI";
+  confidence: number; // 0.0 ~ 1.0
+};
+
+export type TextAnalysisResultItem = {
+  elementId: string;
+  filteredIndexes: FilteredIndex[];
+  originalLength: number;
+  processedAt: string;   // ISO8601 (UTC)
+  processingTime: number; // ms
+};
+
+export type TextAnalysisResponse = {
+  processingTime: number; // ms (배치 총합)
+  processedAt: string;    // ISO8601 (UTC)
+  results: TextAnalysisResultItem[];
 };
