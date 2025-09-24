@@ -5,7 +5,11 @@ export type IpcTopic =
   | "CONTENT:TEXT_BATCH"   // content → offscreen(→ 서버)
   | "OFFSCREEN:DECISIONS"  // offscreen → content
   | "OFFSCREEN:PONG"
-  | "OFFSCREEN:CONFIG";
+  | "OFFSCREEN:CONFIG"
+  | "OFFSCREEN:SETTINGS_COMMIT"
+  | "OFFSCREEN:SETTINGS_ACK"
+  | "OFFSCREEN:ERROR";
+
 
 
 export type TextBatchItem = {

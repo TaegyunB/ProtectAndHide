@@ -5,82 +5,156 @@ import { useToggleChanges } from '../../hooks/useToggleChanges';
 import { theme } from '../../styles/theme';
 import {
   getSettings,
-  updateSettings,
   initSettings,
   type ImageFilterSettings,
+  type ImageFilterCategory,
+  ALL_IMAGE_CATEGORIES,
 } from '../../utils/settings';
+import { commitSettingsUpdate } from '../../utils/commitSettings';
 
 const IMG_DEFAULTS: ImageFilterSettings = {
   enabled: true,
   originalViewEnabled: true,
-  crimeEnabled: true,
-  accidentEnabled: true,
-  horrorEnabled: true,
-  goreEnabled: true,
-  sexualEnabled: true,
+  categories: [...ALL_IMAGE_CATEGORIES],
+};
+
+const CATEGORY_LABELS: Record<ImageFilterCategory, string> = {
+  CRIME: '범죄',
+  ACCIDENT: '사건사고',
+  HORROR: '공포',
+  GORE: '고어',
+  SEXUAL: '성적 컨텐츠',
 };
 
 const ImageFiltering: React.FC = () => {
   const [loading, setLoading] = useState(true);
-  const [state, setState] = useState<ImageFilterSettings>(IMG_DEFAULTS);
-  const [originalState, setOriginalState] = useState<ImageFilterSettings>(IMG_DEFAULTS);
-  const { 
-    showSnackbar, 
-    addPendingChange, 
-    confirmChanges, 
-    getSnackbarMessage 
+
+  // UI state
+  const [enabled, setEnabled] = useState<boolean>(IMG_DEFAULTS.enabled);
+  const [originalViewEnabled, setOriginalViewEnabled] = useState<boolean>(IMG_DEFAULTS.originalViewEnabled);
+  const [categories, setCategories] = useState<ImageFilterCategory[]>(IMG_DEFAULTS.categories);
+
+  // 원본(ACK 성공 시에만 갱신)
+  const [origEnabled, setOrigEnabled] = useState<boolean>(IMG_DEFAULTS.enabled);
+  const [origOriginalViewEnabled, setOrigOriginalViewEnabled] = useState<boolean>(IMG_DEFAULTS.originalViewEnabled);
+  const [origCategories, setOrigCategories] = useState<ImageFilterCategory[]>(IMG_DEFAULTS.categories);
+
+  const {
+    showSnackbar,
+    addPendingChange,
+    confirmChanges,
+    getSnackbarMessage,
   } = useToggleChanges();
 
-  const load = useCallback(async () => {
-    await initSettings();
-    const s = await getSettings();
-    const loadedState = { ...IMG_DEFAULTS, ...(s.filterImage || {}) };
-    setState(loadedState);
-    setOriginalState(loadedState);
-    setLoading(false);
+  // 초기 로드
+  useEffect(() => {
+    (async () => {
+      await initSettings();
+      const s = await getSettings();
+      const loaded: ImageFilterSettings = {
+        ...IMG_DEFAULTS,
+        ...(s.filterImage ?? {}),
+        categories:
+          s.filterImage?.enabled === false
+            ? []
+            : (s.filterImage?.categories ?? IMG_DEFAULTS.categories),
+      };
+      setEnabled(loaded.enabled);
+      setOriginalViewEnabled(loaded.originalViewEnabled);
+      setCategories(loaded.categories);
+
+      setOrigEnabled(loaded.enabled);
+      setOrigOriginalViewEnabled(loaded.originalViewEnabled);
+      setOrigCategories(loaded.categories);
+
+      setLoading(false);
+    })();
   }, []);
 
-  const save = useCallback(
-    async (patch: Partial<ImageFilterSettings>) => {
-      const next = { ...state, ...patch };
-      setState(next);
-      await updateSettings({ filterImage: next });
-      setOriginalState(next);
-    },
-    [state],
-  );
-
-  const handleToggleChange = useCallback((key: keyof ImageFilterSettings) => {
-    const newValue = !state[key];
-    const newState = { ...state, [key]: newValue };
-    
-    // UI는 즉시 업데이트
-    setState(newState);
-    
-    // 스낵바에 변경사항 추가 (원래 상태와 비교)
-    addPendingChange(
-      key,
-      newValue,
-      originalState[key],
-      () => save({ [key]: newValue })
-    );
-  }, [state, originalState, addPendingChange, save]);
-
+  // chrome.storage 외부 변경 반영
   useEffect(() => {
-    load();
-
     const onChanged = (
       changes: { [key: string]: chrome.storage.StorageChange },
       area: string,
     ) => {
       if ((area === 'local' || area === 'sync') && changes.settingsDoc) {
         const s = changes.settingsDoc.newValue?.settings;
-        if (s) setState({ ...IMG_DEFAULTS, ...(s.filterImage || {}) });
+        if (s?.filterImage) {
+          const img: ImageFilterSettings = {
+            ...IMG_DEFAULTS,
+            ...s.filterImage,
+            categories:
+              s.filterImage.enabled === false
+                ? []
+                : (s.filterImage.categories ?? []),
+          };
+          setEnabled(img.enabled);
+          setOriginalViewEnabled(img.originalViewEnabled);
+          setCategories(img.categories);
+        }
       }
     };
     chrome.storage.onChanged.addListener(onChanged);
     return () => chrome.storage.onChanged.removeListener(onChanged);
-  }, [load]);
+  }, []);
+
+  // --- 로컬 상태만 변경 (확인에서 한 번에 소켓 커밋) ---
+  const onToggleEnabled = useCallback(() => {
+    const next = !enabled;
+    setEnabled(next);
+    addPendingChange('image.enabled', next, origEnabled, () => Promise.resolve());
+    if (!next) {
+      setCategories([]);
+    } else if (categories.length === 0) {
+      setCategories([...ALL_IMAGE_CATEGORIES]);
+    }
+  }, [enabled, origEnabled, categories, addPendingChange]);
+
+  const onToggleOriginalView = useCallback(() => {
+    const next = !originalViewEnabled;
+    setOriginalViewEnabled(next);
+    addPendingChange('image.originalViewEnabled', next, origOriginalViewEnabled, () => Promise.resolve());
+  }, [originalViewEnabled, origOriginalViewEnabled, addPendingChange]);
+
+  const onToggleCategory = useCallback((cat: ImageFilterCategory) => {
+    let nextCats: ImageFilterCategory[];
+    if (categories.includes(cat)) {
+      nextCats = categories.filter((c) => c !== cat);
+    } else {
+      nextCats = [...categories, cat];
+    }
+    setCategories(nextCats);
+
+    const wasOn = origCategories.includes(cat);
+    addPendingChange(`image.category.${cat}`, nextCats.includes(cat), wasOn, () => Promise.resolve());
+  }, [categories, origCategories, addPendingChange]);
+
+  // --- 확인: 한 번에 소켓 커밋 ---
+  const onConfirm = useCallback(async () => {
+    const patch = {
+      filterImage: {
+        enabled,
+        originalViewEnabled,
+        categories: enabled ? categories : [],
+      },
+    };
+
+    console.log('[OPTIONS][IMG] commit start', patch);
+    const res = await commitSettingsUpdate(patch);
+    if (res.ok) {
+      console.log('[OPTIONS][IMG] commit OK', res.server);
+      setOrigEnabled(enabled);
+      setOrigOriginalViewEnabled(originalViewEnabled);
+      setOrigCategories(enabled ? categories : []);
+      confirmChanges();
+    } else {
+      console.error('[OPTIONS][IMG] commit FAIL', res.error || res.server);
+      setEnabled(origEnabled);
+      setOriginalViewEnabled(origOriginalViewEnabled);
+      setCategories(origCategories);
+      confirmChanges();
+    }
+  }, [enabled, originalViewEnabled, categories, origEnabled, origOriginalViewEnabled, origCategories, confirmChanges]);
 
   if (loading) return <div>불러오는 중…</div>;
 
@@ -98,10 +172,7 @@ const ImageFiltering: React.FC = () => {
             </p>
           </div>
           <div className="mr-8">
-            <ToggleButton
-              isOn={state.enabled}
-              onToggle={() => handleToggleChange('enabled')}
-            />
+            <ToggleButton isOn={enabled} onToggle={onToggleEnabled} />
           </div>
         </div>
       </div>
@@ -118,38 +189,25 @@ const ImageFiltering: React.FC = () => {
             </p>
           </div>
           <div className="mr-8">
-            <ToggleButton
-              isOn={state.originalViewEnabled}
-              onToggle={() => handleToggleChange('originalViewEnabled')}
-            />
+            <ToggleButton isOn={originalViewEnabled} onToggle={onToggleOriginalView} />
           </div>
         </div>
       </div>
 
-      {/* 개별 항목 */}
+      {/* 개별 카테고리 */}
       <div className={`rounded-3xl bg-${theme.myBoxGrey} overflow-hidden`}>
-        {(
-          [
-            ['범죄', 'crimeEnabled'],
-            ['사건사고', 'accidentEnabled'],
-            ['공포', 'horrorEnabled'],
-            ['고어', 'goreEnabled'],
-            ['성적 컨텐츠', 'sexualEnabled'],
-          ] as const
-        ).map(([label, key], idx, arr) => (
+        {ALL_IMAGE_CATEGORIES.map((cat, idx, arr) => (
           <div
-            key={key}
-            className={`flex items-center py-4 px-8 ${
-              idx < arr.length - 1 ? 'border-b border-gray-200' : ''
-            }`}
+            key={cat}
+            className={`flex items-center py-4 px-8 ${idx < arr.length - 1 ? 'border-b border-gray-200' : ''}`}
           >
             <span className={`text-xl text-${theme.myBlack} ml-2`}>
-              {label}
+              {CATEGORY_LABELS[cat]}
             </span>
             <div className="ml-auto mr-2 flex items-center">
               <ToggleButton
-                isOn={state[key]}
-                onToggle={() => handleToggleChange(key as keyof ImageFilterSettings)}
+                isOn={categories.includes(cat)}
+                onToggle={() => onToggleCategory(cat)}
               />
             </div>
           </div>
@@ -160,7 +218,7 @@ const ImageFiltering: React.FC = () => {
       <SnackBar
         isVisible={showSnackbar}
         message={getSnackbarMessage()}
-        onConfirm={confirmChanges}
+        onConfirm={onConfirm}
       />
     </div>
   );

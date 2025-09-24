@@ -1,10 +1,7 @@
 // src/offscreen/offscreen.ts
+// src/offscreen/offscreen.ts
 import type { IpcEnvelope, TextBatchPayload, DecisionsPayload } from "../types/realtime";
 import { websocket } from "./ws/socket";
-
-// import { IPC_TOPICS } from "../content/ipc/events";
-// import { WS_TOPICS } from "./ws/events";
-// import { handleServerMessage } from "./ws/handlers";
 
 declare global {
   interface Window {
@@ -14,83 +11,160 @@ declare global {
 }
 
 const sio: any = websocket;
-
 window.sio = sio;
 window.sioPing = (note = "manual") => sio.emit("ping", { note, t: Date.now() });
 
-// ---- Offscreen: maintain WS & relay batches + ping/pong ----
 console.log("[OFF] loaded");
 
-// BG(Service Worker)와 포트 연결, BG를 통해 들어오는 포트(탭별로 여러 개)와도 통신 가능
+// BG(Service Worker)와 포트 연결
 const port = chrome.runtime.connect({ name: "cv-offscreen" });
 console.log("[OFF] connected to BG port");
 port.postMessage({ type: "offscreen_loaded" });
 
-// BG로 메시지 중계 (필요 시 tabId도 함께 전달해 BG가 해당 탭으로 라우팅 가능)
 function relayToBG(topic: IpcEnvelope["topic"], data: unknown, tabId?: number) {
   const env: IpcEnvelope = { topic, data };
   if (tabId != null) (env as any).tabId = tabId;
   port.postMessage(env);
 }
 
-/**
- * reqId -> tabId 매핑
- * - content에서 올라온 배치(reqId 포함)가 어느 탭에서 온 건지 기억
- * - 서버 decisions 응답에 reqId가 그대로 오므로, 그걸로 역매핑해서 해당 탭으로만 전달
- */
 const reqTab = new Map<string, number>();
 
-// ---------- Socket.IO wiring (emit/on) ----------
+// ---------- Socket.IO events ----------
 sio.on("connect", () => {
-  const id = sio.id || sio.io?.engine?.id || "(no-id)"; // v2에서 id 접근 안전화
+  const id = sio.id || sio.io?.engine?.id || "(no-id)";
   console.log("[OFF] Socket.IO connected", id);
 });
-
 sio.on("connect_error", (err: any) => {
   console.error("[OFF] socket connect_error:", err?.message || err);
 });
-
-// 타입 경고 피하려고 as any
 (sio as any).on("reconnect", (n: number) => {
   console.log("[OFF] socket reconnect attempt:", n);
 });
 
-// 서버 → 오프스크린 → BG
 sio.on("pong", (d: any) => {
   console.log("[OFF] PONG", d);
   relayToBG("OFFSCREEN:PONG", d);
 });
-sio.on("config", (cfg: any) => relayToBG("OFFSCREEN:CONFIG", cfg));
+sio.on("config", (cfg: any) => {
+  console.log("[OFF] config 수신", cfg);
+  relayToBG("OFFSCREEN:CONFIG", cfg);
+});
 sio.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
   let tabId: number | undefined;
   if (payload?.reqId && reqTab.has(payload.reqId)) {
     tabId = reqTab.get(payload.reqId);
     reqTab.delete(payload.reqId);
   }
-  console.log(`[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${payload?.reqId}`);
+  console.log(
+    `[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${payload?.reqId} tabId=${tabId ?? "-"}`
+  );
   relayToBG("OFFSCREEN:DECISIONS", payload, tabId);
 });
 
-// BG(=content에서 올라온 배치) → 서버로 전달
-port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
-  if (msg.topic === "CONTENT:TEXT_BATCH") {
-    const batch = msg.data as TextBatchPayload;
-    if (msg.tabId != null && batch?.reqId) {
-      reqTab.set(batch.reqId, msg.tabId);
+// ---------- BG → Offscreen 메시지 ----------
+port.onMessage.addListener(
+  (msg: IpcEnvelope & { tabId?: number; reqId?: string; event?: string; timeoutMs?: number; data?: any }) => {
+    // 분석 배치
+    if (msg.topic === "CONTENT:TEXT_BATCH") {
+      const batch = msg.data as TextBatchPayload;
+      if (msg.tabId != null && batch?.reqId) {
+        reqTab.set(batch.reqId, msg.tabId);
+      }
+      console.log("[OFF] → 서버로 analyze_text emit:", {
+        url: batch?.url,
+        items: batch?.items?.length ?? 0,
+        reqId: batch?.reqId,
+      });
+      websocket.emit("analyze_text", batch);
+      return;
     }
-    websocket.emit("analyze_text", batch); // ← 여기서 socket.emit 사용
-  }
-});
 
-// 필요하면 호출해서 핑 보낼 수 있음
+    // ===== 설정 커밋 처리 =====
+    if (msg.topic === "OFFSCREEN:SETTINGS_COMMIT") {
+      const { reqId, data, event = "settings-update", timeoutMs = 7000 } = msg;
+
+      // 사람이 읽기 좋은 구조로 로그
+      console.log(
+        "[OFF][SETTINGS] emit →",
+        {
+          type: data?.type,
+          settings: { ...data?.settings },
+          __meta: data?.__meta,
+        },
+        `event=${event}, reqId=${reqId}`
+      );
+
+      let settled = false;
+
+      // fallback: 서버 브로드캐스트 수신
+      const cleanupFallback = () => {
+        websocket.off("settings-saved", onSaved);
+        websocket.off("settings-updated", onUpdated);
+        websocket.off("error", onError);
+      };
+      const finishOk = (ack: any) => {
+        if (settled) return;
+        settled = true;
+        cleanupFallback();
+        console.log(
+          "[OFF][SETTINGS] ACK ←",
+          ack && typeof ack === "object" ? ack : { status: String(ack) },
+          `reqId=${reqId}`
+        );
+        port.postMessage({ topic: "OFFSCREEN:SETTINGS_ACK", reqId, data: ack });
+      };
+      const finishErr = (error: string, extra?: any) => {
+        if (settled) return;
+        settled = true;
+        cleanupFallback();
+        console.error(`[OFF][SETTINGS] 오류 reqId=${reqId}:`, error, extra || "");
+        port.postMessage({ topic: "OFFSCREEN:SETTINGS_ERROR", reqId, error, data: extra });
+      };
+
+      const onSaved = (ack: any)   => finishOk(ack ?? { status: "saved",   ...ack });
+      const onUpdated = (ack: any) => finishOk(ack ?? { status: "updated", ...ack });
+      const onError = (err: any)   => finishErr("ServerErrorEvent", err);
+
+      websocket.once("settings-saved", onSaved);
+      websocket.once("settings-updated", onUpdated);
+      websocket.once("error", onError);
+
+      try {
+        if (typeof (websocket as any).timeout === "function") {
+          (websocket as any)
+            .timeout(timeoutMs)
+            .emit(event, data, (err: any, ack: any) => {
+              if (err) return finishErr("AckTimeoutOrNetwork", err);
+              if (ack?.status === "saved" || ack?.status === "updated") return finishOk(ack);
+              return finishErr("InvalidACK", ack);
+            });
+          console.log(`[OFF][SETTINGS] 서버로 emit(timeout) 완료 reqId=${reqId}, event=${event}`);
+        } else {
+          const timer: any = setTimeout(() => finishErr("Timeout"), timeoutMs);
+          websocket.emit(event, data, (ack: any) => {
+            clearTimeout(timer);
+            if (ack?.status === "saved" || ack?.status === "updated") return finishOk(ack);
+            return finishErr("InvalidACK", ack);
+          });
+          console.log(`[OFF][SETTINGS] 서버로 emit(legacy) 완료 reqId=${reqId}, event=${event}`);
+        }
+      } catch (e: any) {
+        finishErr(e?.message || String(e));
+      }
+
+      return;
+    }
+  }
+);
+
 export function ping() {
   websocket.emit("ping", { t: Date.now() });
 }
 
-// 포트 끊김 대비
 port.onDisconnect.addListener(() => {
   console.warn("[OFF] BG port disconnected");
 });
+
 
 // const client = new WSClient();
 

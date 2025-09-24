@@ -6,10 +6,10 @@ import { useToggleChanges } from '../../hooks/useToggleChanges';
 import { theme } from '../../styles/theme';
 import {
   getSettings,
-  updateSettings,
   initSettings,
   type Settings,
 } from '../../utils/settings';
+import { commitSettingsUpdate } from '../../utils/commitSettings';
 
 const DEFAULTS: Required<Pick<Settings, 'showIcon' | 'filteringEnabled'>> = {
   showIcon: true,
@@ -18,14 +18,15 @@ const DEFAULTS: Required<Pick<Settings, 'showIcon' | 'filteringEnabled'>> = {
 
 const SettingsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
+
+  // UI state
   const [showIcon, setShowIcon] = useState<boolean>(DEFAULTS.showIcon);
-  const [filteringEnabled, setFilteringEnabled] = useState<boolean>(
-    DEFAULTS.filteringEnabled,
-  );
+  const [filteringEnabled, setFilteringEnabled] = useState<boolean>(DEFAULTS.filteringEnabled);
+
+  // 원본(확정 저장된 값) - ACK 성공 시에만 갱신
   const [originalShowIcon, setOriginalShowIcon] = useState<boolean>(DEFAULTS.showIcon);
-  const [originalFilteringEnabled, setOriginalFilteringEnabled] = useState<boolean>(
-    DEFAULTS.filteringEnabled,
-  );
+  const [originalFilteringEnabled, setOriginalFilteringEnabled] = useState<boolean>(DEFAULTS.filteringEnabled);
+
   const { 
     showSnackbar, 
     addPendingChange, 
@@ -51,44 +52,71 @@ const SettingsPage: React.FC = () => {
     })();
   }, []);
 
-  // 실제 저장 함수들
-  const saveFilteringEnabled = useCallback(async (value: boolean) => {
-    setFilteringEnabled(value);
-    await updateSettings({ filteringEnabled: value });
-    setOriginalFilteringEnabled(value);
-  }, []);
-
-  const saveShowIcon = useCallback(async (value: boolean) => {
-    setShowIcon(value);
-    await updateSettings({ showIcon: value });
-    setOriginalShowIcon(value);
-  }, []);
-
-  // 필터링 토글 핸들러
+  // ---- 토글 핸들러 (로컬 상태만 변경; 저장은 "확인"에서 한 번에) ----
   const handleFilteringToggle = useCallback(() => {
     const next = !filteringEnabled;
     setFilteringEnabled(next);
-    
+
+    // 확인 대기열에만 추가 (여기서는 실제 저장 X)
     addPendingChange(
       'filteringEnabled',
       next,
       originalFilteringEnabled,
-      () => saveFilteringEnabled(next)
+      () => Promise.resolve() // 확인 시 한 번에 커밋하므로 여기서는 no-op
     );
-  }, [filteringEnabled, originalFilteringEnabled, addPendingChange, saveFilteringEnabled]);
+  }, [filteringEnabled, originalFilteringEnabled, addPendingChange]);
 
-  // 아이콘 토글 핸들러
   const handleIconToggle = useCallback(() => {
     const next = !showIcon;
     setShowIcon(next);
-    
+
     addPendingChange(
       'showIcon',
       next,
       originalShowIcon,
-      () => saveShowIcon(next)
+      () => Promise.resolve()
     );
-  }, [showIcon, originalShowIcon, addPendingChange, saveShowIcon]);
+  }, [showIcon, originalShowIcon, addPendingChange]);
+
+  // ---- "확인"에서 한 번에 소켓 커밋 ----
+  const handleConfirmAll = useCallback(async () => {
+    // 롤백을 위한 백업
+    const prev = {
+      showIcon: originalShowIcon,
+      filteringEnabled: originalFilteringEnabled,
+    };
+
+    const patch: Partial<Settings> = {
+      showIcon,
+      filteringEnabled,
+      // (이 페이지는 일반 설정만 다룸. 이미지/텍스트 카테고리는 다른 페이지에서 별도 커밋)
+    };
+
+    console.log('[OPTIONS] settings commit start (single payload)', patch);
+    const res = await commitSettingsUpdate(patch);
+
+    if (res.ok) {
+      console.log('[OPTIONS] settings committed OK:', res.server);
+      // 서버 ACK 성공 → 원본 갱신
+      setOriginalShowIcon(showIcon);
+      setOriginalFilteringEnabled(filteringEnabled);
+      // 스낵바 닫기
+      confirmChanges();
+    } else {
+      console.error('[OPTIONS] settings commit failed:', res.error || res.server);
+      // 롤백
+      setShowIcon(prev.showIcon);
+      setFilteringEnabled(prev.filteringEnabled);
+      // 스낵바 닫기 (원하면 실패 메시지 토스트/스낵바 추가)
+      confirmChanges();
+    }
+  }, [
+    showIcon,
+    filteringEnabled,
+    originalShowIcon,
+    originalFilteringEnabled,
+    confirmChanges,
+  ]);
 
   return (
     <div>
@@ -143,7 +171,7 @@ const SettingsPage: React.FC = () => {
       <SnackBar
         isVisible={showSnackbar}
         message={getSnackbarMessage()}
-        onConfirm={confirmChanges}
+        onConfirm={handleConfirmAll} // ✅ 여기서 한 번에 소켓 커밋
       />
     </div>
   );
