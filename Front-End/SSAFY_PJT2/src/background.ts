@@ -1,5 +1,16 @@
+// src/background.ts
 let isIconEnabled = true;
 let isSyncEnabled = true;
+
+// === Debug helpers (추가) ===
+const previewIds = (arr?: any[], key = "elementId", n = 10) =>
+  (Array.isArray(arr) ? arr.slice(0, n).map(x => x?.[key]) : []);
+const approxBytesOfImages = (imgs: any[]) =>
+  (imgs ?? []).reduce((n: number, it: any) => n + (it?.binary?.byteLength ?? it?.binary?.length ?? 0), 0);
+const isImageBatch = (m: any) =>
+  m?.topic === "CONTENT:IMAGE_BATCH" || m?.topic === "IMAGE_BATCH" || m?.topic === "OFFSCREEN:IMAGE_BATCH";
+const isImageResults = (m: any) =>
+  m?.topic === "OFFSCREEN:IMAGE_RESULTS" || m?.topic === "IMAGE_RESULTS";
 
 type PortMap = {
   content: Map<number, chrome.runtime.Port>; // tabId -> port
@@ -67,7 +78,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 // ---------- Offscreen 보장 ----------
-const OFF_URL = chrome.runtime.getURL("src/offscreen/offscreen.html");
+const OFF_URL = chrome.runtime.getURL("offscreen/offscreen.html");
 
 async function hasOffscreenDoc(): Promise<boolean> {
   try {
@@ -89,15 +100,12 @@ async function ensureOffscreen() {
     return;
   }
   try {
-    // @ts-ignore
-
     const has = await hasOffscreenDoc();
-    if (has) return
+    if (has) return;
     console.log("[BG] creating offscreen:", OFF_URL);
     await chrome.offscreen.createDocument({
-      url: OFF_URL,
-      // reasons: ["BLOBS"],
-      reasons: ["IFRAME_SCRIPTING"],
+      url: OFF_URL, // 🔧 경로 통일
+      reasons: [chrome.offscreen.Reason.WORKERS],
       justification: "Maintain Socket.IO connection for real-time filtering",
     });
   } catch (e) {
@@ -106,7 +114,7 @@ async function ensureOffscreen() {
 }
 chrome.runtime.onStartup?.addListener(ensureOffscreen);
 
-const pendingToOffscreen: any[]=[];
+const pendingToOffscreen: any[] = [];
 
 // ---------- 포트 라우팅 ----------
 chrome.runtime.onConnect.addListener((p) => {
@@ -115,6 +123,15 @@ chrome.runtime.onConnect.addListener((p) => {
 
     p.onMessage.addListener((msg) => {
       console.log("[BG] from CONTENT:", msg?.topic, "tab:", p.sender?.tab?.id);
+
+      // 🔎 배치 프리뷰 로그 (프론트 → 오프스크린)
+      if (isImageBatch(msg)) {
+        const count = msg?.data?.images?.length ?? 0;
+        const ids = previewIds(msg?.data?.images, "elementId");
+        const approxBytes = approxBytesOfImages(msg?.data?.images ?? []);
+        console.log("[BG] CONTENT→OFFSCREEN IMAGE_BATCH", { count, idsPreview: ids, approxBytes });
+      }
+
       const wrapped = { ...msg, tabId: (p.sender?.tab?.id ?? -1) };
       if (ports.offscreen) {
         ports.offscreen.postMessage(wrapped);
@@ -142,6 +159,15 @@ chrome.runtime.onConnect.addListener((p) => {
 
     p.onMessage.addListener((msg) => {
       console.log("[BG] from OFFSCREEN:", msg?.topic, "→ tab:", (msg.tabId ?? p.sender?.tab?.id));
+
+      // 🔎 결과 프리뷰 로그 (오프스크린 → 콘텐츠)
+      if (isImageResults(msg)) {
+        const results = msg?.data?.results ?? msg?.data?.targets ?? [];
+        const count = results.length;
+        const ids = previewIds(results, "elementId");
+        console.log("[BG] OFFSCREEN→CONTENT IMAGE_RESULTS", { count, idsPreview: ids });
+      }
+
       // offscreen → content (탭 타깃 우선)
       const tabId = (msg.tabId ?? p.sender?.tab?.id) as number | undefined;
       if (tabId && ports.content.has(tabId)) {
@@ -154,4 +180,3 @@ chrome.runtime.onConnect.addListener((p) => {
     p.onDisconnect.addListener(() => { if (ports.offscreen === p) ports.offscreen = null; });
   }
 });
-

@@ -1,13 +1,9 @@
 // src/offscreen/offscreen.ts
-import type { IpcEnvelope,TextBatchPayload, DecisionsPayload } from "../types/realtime";
-import { websocket } from "./ws/socket";
-
-// import { IPC_TOPICS } from "../content/ipc/events";
-// import { WS_TOPICS } from "./ws/events";
-// import { handleServerMessage } from "./ws/handlers";
-
-
-// offscreen.ts
+import type { IpcEnvelope, TextBatchPayload, DecisionsPayload } from "../types/realtime";
+import { IPC_TOPICS } from "../content/ipc/events";
+import type { ImageBatchPayload, ImageDecisionPayload } from "../types/realtime";
+import { socket } from "./ws/socket";
+import type { IpcTopic } from "../types/realtime";
 
 function byteSizeOf(obj: any) {
   try { return new Blob([JSON.stringify(obj)]).size; }
@@ -38,65 +34,59 @@ function chunkItems(items: any[]) {
   return chunks;
 }
 
-
-
+// ---- Global 디버그용 ----
 declare global {
   interface Window {
     sio: import("socket.io-client").Socket;
     sioPing: (note?: string) => void;
   }
 }
+window.sio = socket;
+window.sioPing = (note = "manual") => socket.emit("ping", { note, t: Date.now() });
 
-window.sio = websocket;
-window.sioPing = (note = "manual") => websocket.emit("ping", { note, t: Date.now() });
-// websocket.on("pong", (d) => console.log("[OFF] PONG", d));
-
-// ---- Offscreen: maintain WS & relay batches + ping/pong ----
+// ---- Offscreen 시작 ----
 console.log("[OFF] loaded");
 
-// BG(Service Worker)와 포트 연결, BG를 통해 들어오는 포트(탭별로 여러 개)와도 통신 가능
-const port = chrome.runtime.connect({ name: "cv-offscreen" });
+// BG(Service Worker) 포트 연결
+const bgPort = chrome.runtime.connect({ name: "cv-offscreen" });
 console.log("[OFF] connected to BG port");
-port.postMessage({ type: "offscreen_loaded" });
+bgPort.postMessage({ type: "offscreen_loaded" });
 
-// BG로 메시지 중계 (필요 시 tabId도 함께 전달해 BG가 해당 탭으로 라우팅 가능)
-function relayToBG(topic: IpcEnvelope["topic"], data: unknown, tabId?: number) {
-  const env: IpcEnvelope = { topic, data };
+// BG로 메시지 중계
+function relayToBG(topic: string, data: unknown, tabId?: number) {
+  const env: IpcEnvelope = { topic: topic as any, data };
   if (tabId != null) (env as any).tabId = tabId;
-  port.postMessage(env);
+  bgPort.postMessage(env);
 }
 
-/**
- * reqId -> tabId 매핑
- * - content에서 올라온 배치(reqId 포함)가 어느 탭에서 온 건지 기억
- * - 서버 decisions 응답에 reqId가 그대로 오므로, 그걸로 역매핑해서 해당 탭으로만 전달
- */
-// const reqTab = new Map<string, number>();
-
-// ---------- Socket.IO wiring (emit/on) ----------
-websocket.on("connect", () => {
-  console.log("[OFF] Socket.IO connected", websocket.id);
+// ---------- Socket.IO wiring ----------
+socket.on("connect", () => {
+  console.log("[OFF] Socket.IO connected", socket.id);
 });
-websocket.on("connect_error", (err) => {
+socket.on("connect_error", (err) => {
   console.error("[OFF] socket connect_error:", err?.message || err);
 });
-websocket.on("reconnect", (n) => {
-  console.log("[OFF] socket reconnect attempt:", n);
+socket.on("reconnect_attempt", (n) => {
+  console.warn("[OFF] socket reconnect_attempt:", n);
+});
+socket.on("reconnect", (n) => {
+  console.log("[OFF] socket reconnect:", n);
 });
 
 // 서버 → 오프스크린 → BG
-websocket.on("pong", (d: any) => {
+socket.on("pong", (d: any) => {
   console.log("[OFF] PONG", d);
   relayToBG("OFFSCREEN:PONG", d);
 });
-websocket.on("config", (cfg: any) => {
+socket.on("config", (cfg: any) => {
   relayToBG("OFFSCREEN:CONFIG", cfg);
 });
 
+// ---------- 텍스트 배치 라우팅 ----------
 type Track = { tabId: number; expected: number; got: number };
 const reqTrack = new Map<string, Track>();
 
-websocket.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
+socket.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
   let tabId: number | undefined = undefined;
 
   if (payload?.reqId && reqTrack.has(payload.reqId)) {
@@ -104,87 +94,100 @@ websocket.on("decisions", (payload: DecisionsPayload & { reqId?: string }) => {
     tabId = t.tabId;
     t.got += 1;
     if (t.got >= t.expected) {
-      reqTrack.delete(payload.reqId); // 모든 파트 처리 완료 후 정리
+      reqTrack.delete(payload.reqId);
     } else {
-      reqTrack.set(payload.reqId, t); // 아직 남음
+      reqTrack.set(payload.reqId, t);
     }
   }
 
-  console.log(`[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${payload?.reqId}`);
+  console.log(
+    `[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${payload?.reqId} tabId=${tabId}`
+  );
   relayToBG("OFFSCREEN:DECISIONS", payload, tabId);
 });
 
-// BG(=content에서 올라온 배치) → 서버로 전달
-
-// BG(=content에서 올라온 배치) → 서버로 전달
-port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
+// BG → 서버 (TEXT_BATCH)
+bgPort.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
   if (msg.topic !== "CONTENT:TEXT_BATCH") return;
 
   const batch = msg.data as TextBatchPayload;
   const items = batch.items ?? [];
   if (!items.length) return;
 
-  // 1) 쪼개기
   const chunks = chunkItems(items);
   const expected = Math.max(1, chunks.length);
 
-  // 2) 전송 전에 reqId→탭 매핑 등록 (레이스 방지)
   if (msg.tabId != null && batch.reqId) {
     reqTrack.set(batch.reqId, { tabId: msg.tabId, expected, got: 0 });
   }
 
   console.log(
-    `[OFF] batching reqId=${batch.reqId} items=${items.length} chunks=${expected}`
+    `[OFF] batching reqId=${batch.reqId} items=${items.length} chunks=${expected} tabId=${msg.tabId}`
   );
 
-  // 3) 각 파트 전송 (한 번만!)
   for (let i = 0; i < chunks.length; i++) {
     const part = { ...batch, items: chunks[i], partIndex: i, partTotal: expected };
     console.log(
       `[OFF] → analyze_text emit: part ${i + 1}/${expected}, items=${chunks[i].length}`
     );
-    // ACK 콜백으로 서버가 받은 걸 확인
-    websocket.emit("analyze_text", part, (ack: any) => {
+    socket.emit("analyze_text", part, (ack: any) => {
       console.log("[OFF] analyze_text ACK:", i, ack);
     });
   }
 });
 
-
-// port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
-//   if (msg.topic === "CONTENT:TEXT_BATCH") {
-
-//     const batch = msg.data as TextBatchPayload;
-//     const items = batch.items ?? [];
-//     console.log(`[OFF] batching items=${batch.items?.length ?? 0} reqId=${batch.reqId}`);
-    
-//     if (!items.length) return;
-
-//     const chunks = chunkItems(batch.items ?? []);
-//     for (let i = 0; i < chunks.length; i++) {
-//       const part = { ...batch, items: chunks[i], partIndex: i, partTotal: chunks.length };
-//       console.log(`[OFF] → analyze_text emit: part ${i+1}/${chunks.length}, items=${chunks[i].length}`);
-//       websocket.emit("analyze_text", part);
-//     }
-    
-//     if (msg.tabId != null && batch?.reqId) {
-//       reqTrack.set(batch.reqId, { tabId: msg.tabId, expected: Math.max(1, chunks.length), got: 0 });
-//     }
-
-//       for (let i = 0; i < chunks.length; i++) {
-//     const part = { ...batch, items: chunks[i], partIndex: i, partTotal: chunks.length };
-//     console.log(`[OFF] → analyze_text emit: part ${i + 1}/${chunks.length}, items=${chunks[i].length}`);
-//     }
-
-//   }
-// });
-
-// 필요하면 호출해서 핑 보낼 수 있음
+// 필요시 핑 함수 export
 export function ping() {
-  websocket.emit("ping", { t: Date.now() });
+  socket.emit("ping", { t: Date.now() });
 }
 
-// 포트 끊김 대비
-port.onDisconnect.addListener(() => {
+// BG 포트 끊김 대비
+bgPort.onDisconnect.addListener(() => {
   console.warn("[OFF] BG port disconnected");
 });
+
+// ---------- Content ↔ Offscreen ----------
+chrome.runtime.onConnect.addListener((contentPort) => {
+  if (contentPort.name !== "cv-content") return;
+
+  contentPort.onMessage.addListener((raw: IpcEnvelope<IpcTopic, unknown>) => {
+    if (!raw || typeof raw.topic !== "string") return;
+
+    if (raw.topic === IPC_TOPICS.IMAGE_BATCH) {
+
+      const payload = raw.data as ImageBatchPayload;
+      const count = Array.isArray(payload?.images) ? payload.images.length : 0;
+      console.log("[OFF] → image-analysis emit (one-arg):", count, "items");
+
+      socket.emit("image-analysis", payload);
+    }
+  });
+
+  // 서버 응답: image-analysis 결과
+  // socket.on("image-analysis:result", (data: ImageDecisionPayload) => {
+  //   const msg: IpcEnvelope<typeof IPC_TOPICS.IMAGE_RESULTS, ImageDecisionPayload> = {
+  //     topic: IPC_TOPICS.IMAGE_RESULTS,
+  //     data,
+  //   };
+  //   try {
+  //     contentPort.postMessage(msg);
+  //   } catch {}
+  // });
+
+  socket.on("image-analysis:result", (data: ImageDecisionPayload) => {
+  console.log("[OFF] got image-analysis:result", data);  // ← 수신 로그 추가
+  const msg: IpcEnvelope<typeof IPC_TOPICS.IMAGE_RESULTS, ImageDecisionPayload> = {
+    topic: IPC_TOPICS.IMAGE_RESULTS,   // ← 이 토픽 그대로 유지
+    data,
+  };
+  try {
+    contentPort.postMessage(msg);      // ← 이 포트 그대로 유지
+  } catch (e) {
+    console.error("[OFF] postMessage failed:", e);
+  }
+});
+
+
+});
+
+

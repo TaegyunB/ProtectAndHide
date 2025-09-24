@@ -1,48 +1,12 @@
 // src/content/ipc/listeners.ts
-
-
-// import type { IpcEnvelope, DecisionsPayload } from "../../types/realtime";
-// import { IPC_TOPICS } from "./events";
-
-// export function registerContentListeners(port: chrome.runtime.Port) {
-//   port.onMessage.addListener((msg: IpcEnvelope) => {
-//     if (msg.topic === IPC_TOPICS.DECISIONS) {
-//       applyBlurDecisions(msg.data as DecisionsPayload);
-//     }
-//   });
-// }
-
-// function applyBlurDecisions(payload: DecisionsPayload) {
-//   ensureStyle();
-//   payload.targets.forEach(t => {
-//     const el = document.querySelector(t.selector) as HTMLElement | null;
-//     if (!el) return;
-//     // 문장 안전 escape
-//     const safe = t.sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-//     const re = new RegExp(`(${safe})`, "g");
-//     el.innerHTML = el.innerHTML.replace(
-//       re,
-//       `<span class="cv-blur-sent" data-cv="1" style="filter: blur(6px)">${t.sentence}</span>`
-//     );
-//   });
-// }
-
-// function ensureStyle() {
-//   if (document.getElementById("cv-blur-style")) return;
-//   const style = document.createElement("style");
-//   style.id = "cv-blur-style";
-//   style.textContent = `.cv-blur-sent{ background: rgba(0,0,0,.15); border-radius: 4px; }`;
-//   document.documentElement.appendChild(style);
-// }
-
-// src/content/ipc/listeners.ts
-import type { IpcEnvelope, DecisionsPayload } from "../../types/realtime";
+import type { DecisionsPayload, ImageDecisionPayload } from "../../types/realtime";
 import { IPC_TOPICS } from "./events";
+import { applyImageDecisions } from "../imageBlur";  
 
 export function registerContentListeners(port: chrome.runtime.Port) {
-  port.onMessage.addListener((raw: unknown) => {
-    const msg = raw as IpcEnvelope;
-    if (!msg || typeof msg !== "object" || typeof msg.topic !== "string") return;
+  port.onMessage.addListener((raw: any) => {
+    const msg = raw as { topic: string; data: unknown };
+    if (!msg || typeof msg.topic !== "string") return;
 
     switch (msg.topic) {
       case IPC_TOPICS.DECISIONS:
@@ -55,6 +19,13 @@ export function registerContentListeners(port: chrome.runtime.Port) {
         // 런타임 설정 안 씀. 참고 로그만.
         console.log("[CONTENT] config (ignored):", msg.data);
         break;
+
+      case IPC_TOPICS.IMAGE_RESULTS:
+        console.log("[CONTENT] IMAGE_RESULTS:", msg.data);
+
+        applyImageDecisions(msg.data as ImageDecisionPayload);
+        break;
+
       default:
         // 무시
         break;

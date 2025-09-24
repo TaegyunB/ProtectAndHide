@@ -5,7 +5,9 @@ export type IpcTopic =
   | "CONTENT:TEXT_BATCH"   // content → offscreen(→ 서버)
   | "OFFSCREEN:DECISIONS"  // offscreen → content
   | "OFFSCREEN:PONG"
-  | "OFFSCREEN:CONFIG";
+  | "OFFSCREEN:CONFIG"
+  | "CONTENT:IMAGE_BATCH"        // content → offscreen(→ 서버)
+  | "OFFSCREEN:IMAGE_RESULTS"
 
 
 export type TextBatchItem = {
@@ -42,4 +44,41 @@ export type IpcEnvelope<Topic extends IpcTopic = IpcTopic, T = unknown> = {
   data?: T;
   tabId?: number;
   reqId?: ReqId;
+};
+
+
+// 하단에 추가
+export type ImageItem = {
+  elementId: string;
+  mimeType: string;
+  size: number;               // bytes (<= 1MB로 맞춰 전송)
+  pageUrl: string;
+  imageMetadata: {
+    width: number;
+    height: number;
+    alt?: string | null;
+    src?: string | null;
+  };
+  binary: ArrayBuffer;
+};
+
+export type ImageBatchPayload = {
+  url: string;
+  ts: number;
+  reqId: ReqId;
+  images: ImageItem[];
+  // ArrayBuffer[] 는 IPC로 같이 보냄(아래 emits 참고)
+};
+
+export type ImageDecisionItem = {
+  elementId: string;
+  shouldBlur: boolean;
+  confidence: number;
+  primaryCategory: "CR" | "AC" | "HO" | "GO" | "SE" | null;
+};
+
+export type ImageDecisionPayload = {
+  processingTime: number;     // ms
+  processedAt: string;        // ISO8601 (UTC)
+  results: ImageDecisionItem[];
 };
