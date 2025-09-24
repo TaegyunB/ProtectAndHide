@@ -12,33 +12,33 @@ public class TextAnalysisConverterImpl implements TextAnalysisConverter {
 
     @Override
     public List<ElementSpanResult> convert(TextAIResponse response) {
-        if (response == null || response.getResult() == null) return List.of();
-        var infos = response.getResult().getBlurredTextsInfo();
-        if (infos == null) return List.of();
+        if (response == null || !response.isSuccess()) return List.of();
+        var filteredElements = response.getFilteredElements();
+        if (filteredElements == null) return List.of();
 
         List<ElementSpanResult> out = new ArrayList<>();
-        for (var bi : infos) {
+        for (var element : filteredElements) {
             List<ElementSpanResult.Span> spans = new ArrayList<>();
-            if (bi.getFilteredIndexes() != null) {
-                for (var fi : bi.getFilteredIndexes()) {
+            if (element.getFilteredTexts() != null) {
+                for (var filteredText : element.getFilteredTexts()) {
                     // detectedLabels → 표준 라벨 목록
-                    List<TextLabels> labels = Optional.ofNullable(fi.getDetectedLabels())
+                    List<TextLabels> labels = Optional.ofNullable(filteredText.getDetectedLabels())
                             .orElseGet(List::of)
                             .stream().map(this::map).toList();
 
                     // confidence(Map<String,Double>) → Map<TextLabels,Double>
                     Map<TextLabels, Double> conf = new HashMap<>();
-                    if (fi.getConfidence() != null) {
-                        for (var e : fi.getConfidence().entrySet()) {
+                    if (filteredText.getConfidence() != null) {
+                        for (var e : filteredText.getConfidence().entrySet()) {
                             conf.put(map(e.getKey()), e.getValue());
                         }
                     }
 
                     spans.add(new ElementSpanResult.Span(
-                            fi.getSIdx(), fi.getEIdx(), labels, conf));
+                            filteredText.getSIdx(), filteredText.getEIdx(), labels, conf));
                 }
             }
-            out.add(new ElementSpanResult(bi.getElementId(), spans));
+            out.add(new ElementSpanResult(element.getElementId(), spans));
         }
         return out;
     }

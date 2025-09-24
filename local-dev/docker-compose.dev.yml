@@ -1,7 +1,7 @@
 # /Infra/local-dev/docker-compose.dev.yml
 # 로컬 개발 환경을 위한 오버라이드 파일입니다.
 
-version: '3.8'
+# version: '3.8'
 
 services:
   fastapi-ai-image-service:

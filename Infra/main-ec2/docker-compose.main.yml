@@ -93,7 +93,7 @@ services:
       - FASTAPI_TEXT_URL=http://fastapi-ai-text:8000
       - SPRING_PROFILES_ACTIVE=production
       - REDIS_HOST=redis
-      - REDIS_PORT=6379
+      - REDIS_PORT=6380
       - USE_REDIS=true
       - SOCKETIO_HOST=0.0.0.0
       - SOCKETIO_PORT=9092

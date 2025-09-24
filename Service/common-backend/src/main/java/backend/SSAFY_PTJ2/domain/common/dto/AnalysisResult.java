@@ -2,6 +2,7 @@ package backend.SSAFY_PTJ2.domain.common.dto;
 
 import lombok.Builder;
 import lombok.Getter;
+import lombok.ToString;
 
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.Map;
  */
 @Getter
 @Builder
+@ToString
 public class AnalysisResult {
 
     private final boolean success;
@@ -48,6 +50,7 @@ public class AnalysisResult {
 
         private final String elementId;
         private final List<TextRange> hatefulRanges;
+        private final int originalLength;
     }
 
     /**
