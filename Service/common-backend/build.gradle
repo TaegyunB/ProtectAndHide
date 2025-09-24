@@ -37,6 +37,26 @@ dependencies {
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	implementation 'com.corundumstudio.socketio:netty-socketio:2.0.12'
 
+	// WebFlux
+	implementation 'org.springframework.boot:spring-boot-starter-webflux'
+
+	// WireMock (Spring Boot 3.x 호환)
+	testImplementation 'org.wiremock:wiremock-standalone:3.3.1'
+	testImplementation 'io.projectreactor:reactor-test'
+
+	// AssertJ
+	testImplementation 'org.assertj:assertj-core:3.25.3'
+
+	// 클라이언트 계약 테스트
+	testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
+
+	// Mockito
+	testImplementation 'org.mockito:mockito-core'
+	testImplementation 'org.mockito:mockito-junit-jupiter'
+
+
+
+
 	// redis
 	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 	// caffeine

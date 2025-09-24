@@ -1,7 +1,9 @@
 package backend.SSAFY_PTJ2.domain.textfilter.dto;
 
-import lombok.Builder;
-import lombok.Getter;
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.*;
+import lombok.extern.jackson.Jacksonized;
 
 import java.util.List;
 import java.util.Map;
@@ -14,47 +16,35 @@ import java.util.Map;
  */
 @Getter
 @Builder
+@Jacksonized
+@AllArgsConstructor
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public class TextAIRequest {
 
-    /**
-     * 분석 대상 페이지 URL
-     */
-    private final String pageUrl;
-
-    /**
-     * 텍스트 요소 목록
-     */
-    private final List<TextElement> textElements;
+    private String pageUrl;  // 분석 대상 페이지 URL
+    private List<TextElement> textElements;  // 텍스트 요소 목록
 
     /**
      * 사용자 텍스트 필터 설정
      * key: 혐오 카테고리 코드 (IN, VI, PO, AD, SE)
      * value: 해당 카테고리 필터링 사용 여부
      */
-    private final Map<String, Boolean> textFilterCategory;
+    private Map<String, Boolean> textFilterCategory;  // 사용자 텍스트 필터 설정
+    private Double threshold;  // 분류 임계값
 
-    /**
-     * 분류 임계값 (선택적, Query Parameter)
-     * 기본값: 0.5
-     */
-    private final Double threshold;
 
     /**
      * 텍스트 요소 정보
      */
     @Getter
     @Builder
+    @Jacksonized
+    @AllArgsConstructor
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static class TextElement {
 
-        /**
-         * 요소 식별자 (DOM elementId)
-         */
-        private final String elementId;
-
-        /**
-         * 해당 요소의 텍스트 목록
-         */
-        private final List<TextData> texts;
+        private String elementId;  // 요소 식별자 -> DOM elementId
+        private List<TextData> texts;  // 해당 요소의 텍스트 목록
     }
 
     /**
@@ -62,21 +52,19 @@ public class TextAIRequest {
      */
     @Getter
     @Builder
+    @Jacksonized
+    @AllArgsConstructor
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static class TextData {
 
-        /**
-         * 텍스트 내용
-         */
-        private final String text;
+        private String text;  // 텍스트 내용
 
-        /**
-         * 텍스트 시작 인덱스 (전체 요소 내에서)
-         */
-        private final int sIdx;
+        @JsonProperty("sIdx")
+        @JsonAlias({"sidx","s_index","start"})
+        private int sIdx;  // 텍스트 시작 인덱스 (전체 요소 내에서)
 
-        /**
-         * 텍스트 종료 인덱스 (전체 요소 내에서)
-         */
-        private final int eIdx;
+        @JsonProperty("eIdx")
+        @JsonAlias({"eidx","e_index","end"})
+        private int eIdx;  // 텍스트 종료 인덱스 (전체 요소 내에서)
     }
 }

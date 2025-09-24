@@ -54,7 +54,7 @@ public abstract class ProcessingRequest implements Comparable<ProcessingRequest>
      * 생성자 - 하위 클래스에서 사용
      */
     protected ProcessingRequest(String requestId, RequestType type, Priority priority,
-                              LocalDateTime timestamp, String sessionId, String elementId, String pageUrl) {
+                                LocalDateTime timestamp, String sessionId, String elementId, String pageUrl) {
         this.requestId = requestId;
         this.type = type;
         this.priority = priority;
