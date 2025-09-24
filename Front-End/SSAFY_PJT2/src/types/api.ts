@@ -1,15 +1,13 @@
 // src/types/interfaces/api.ts
 
-// API 기본 URL
-// export const API_BASE_URL =
-//   import.meta.env.VITE_API_BASE_URL;
-
 export const API_BASE_URL: string =
   (import.meta as any).env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
 
-// Socket.IO 설정: base는 http(s) 오리진, 경로는 옵션으로 전달
-export const SOCKET_IO_BASE = API_BASE_URL;     // e.g., "http://127.0.0.1:8000"
-export const SOCKET_IO_PATH = "/ws/socket.io";  // 서버 asgi의 socketio_path와 반드시 일치
+export const SOCKET_IO_BASE: string =
+  (import.meta as any).env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, "") || "http://127.0.0.1:9092";
+
+export const SOCKET_IO_PATH: string =
+  (import.meta as any).env?.VITE_SOCKET_IO_PATH || "/socket.io";
 
 // API 응답 타입 정의
 export interface ApiResponse<T = unknown> {

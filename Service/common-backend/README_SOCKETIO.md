@@ -8,11 +8,15 @@
 ```
 익스텐션 (Socket.IO)
     ↓
-MessageSocketHandler (Adapter) // 공사중. gpt가 만든거라 검증필요
+카테고리별 핸들러들 (Adapter)
+├── ConnectionHandler (기본 연결)
+├── TextFilterHandler (텍스트 필터링)
+├── ImageFilterHandler (이미지 필터링)
+└── SettingsHandler (개인 설정)
     ↓
-MessageApplicationService (Application)// 공사중. gpt가 만든거라 검증필요
+MessageApplicationService (Application)
     ↓
-MessageService (Domain)// 공사중. gpt가 만든거라 검증필요
+MessageService (Domain)
     ↓
 DockerMessageClient (Infrastructure)
     ↓
@@ -21,32 +25,62 @@ FastAPI Docker Container (HTTP)
 
 ## 주요 컴포넌트
 
-### 1. Socket.IO 설정
+### 1. Socket.IO 설정 및 관리
 - **SocketIOConfig**: Socket.IO 서버 설정
-- **MessageSocketHandler**: Socket.IO 이벤트 핸들러
+- **SocketIOServerManager**: 서버 생명주기 관리 (시작/종료)
 
-### 2. 애플리케이션 서비스
+### 2. 카테고리별 이벤트 핸들러 (adapter/api/socketio)
+- **ConnectionHandler**: 기본 연결 관리 (connection-init, page-navigation, ping/pong)
+- **TextFilterHandler**: 텍스트 필터링 (text-analysis → text-filter-result)
+- **ImageFilterHandler**: 이미지 필터링 (image-analysis → image-filter-result)
+- **SettingsHandler**: 개인 설정 (user-settings, settings-update)
+
+### 3. 애플리케이션 서비스
 - **MessageApplicationService**: 유스케이스 흐름 관리
 
-### 3. 도메인 서비스
+### 4. 도메인 서비스
 - **MessageService**: 비즈니스 로직 및 검증
 
-### 4. 인프라스트럭처
+### 5. 인프라스트럭처
 - **DockerMessageClient**: FastAPI 컨테이너와의 HTTP 통신
 
-## Socket.IO 이벤트
+## Socket.IO 이벤트 (Notion 명세 기준)
 
-### 클라이언트 → 서버
-- `extension_message`: 일반 메시지 전송
-- `text_filter_request`: 텍스트 필터링 요청
-- `image_filter_request`: 이미지 필터링 요청
+### 기본 연결 (ConnectionHandler)
+#### 클라이언트 → 서버
+- `connection-init`: 클라이언트 연결 초기화 및 사용자 인증
+- `page-navigation`: 새로운 페이지로의 이동 알림
+- `ping`: 연결 상태 확인을 위한 heartbeat
 
-### 서버 → 클라이언트
-- `connection_confirmed`: 연결 확인
-- `message_processed`: 메시지 처리 완료
-- `text_filter_response`: 텍스트 필터링 결과
-- `image_filter_response`: 이미지 필터링 결과
-- `error`: 에러 발생 시
+#### 서버 → 클라이언트
+- `connection-init-ok`: connection-init에 대한 응답
+- `pong`: ping에 대한 응답
+
+### 텍스트 필터링 (TextFilterHandler)
+#### 클라이언트 → 서버
+- `text-analysis`: 텍스트 컨텐츠 AI 분석 요청
+
+#### 서버 → 클라이언트
+- `text-filter-result`: 텍스트 AI 분석 결과 응답
+
+### 이미지 필터링 (ImageFilterHandler)
+#### 클라이언트 → 서버
+- `image-analysis`: 이미지 컨텐츠 AI 분석 요청
+
+#### 서버 → 클라이언트
+- `image-filter-result`: 이미지 AI 분석 결과 응답
+
+### 개인 설정 (SettingsHandler)
+#### 클라이언트 → 서버
+- `user-settings`: 사용자 개인 필터링 설정 전송
+- `settings-update`: 사용자 설정 변경 요청
+
+#### 서버 → 클라이언트
+- `settings-updated`: 설정 저장 완료 확인 응답
+- `settings-saved`: 설정 업데이트 완료 확인 응답
+
+### 공통 에러 응답
+- `error`: 모든 카테고리에서 에러 발생 시 전송
 
 ## 메시지 형식 (MessageDto)
 
@@ -93,20 +127,36 @@ docker:
    ./gradlew bootRun
    ```
 
-2. **Socket.IO 클라이언트 연결**
+2. **Socket.IO 클라이언트 연결 및 초기화**
    ```javascript
    const socket = io('http://localhost:9092');
 
    socket.on('connect', () => {
      console.log('연결됨');
+
+     // 연결 초기화
+     socket.emit('connection-init', {
+       extensionId: 'hyde-guard-v1.0',
+       version: '1.0.0',
+       userId: 'user123'
+     });
    });
 
-   // 메시지 전송
-   socket.emit('extension_message', {
-     messageId: 'test-1',
-     type: 'TEXT',
-     content: '안녕하세요',
-     senderId: 'extension-1'
+   // 연결 초기화 응답
+   socket.on('connection-init-ok', (data) => {
+     console.log('초기화 완료:', data);
+   });
+
+   // 텍스트 분석 요청
+   socket.emit('text-analysis', {
+     textElements: [
+       { elementId: 'text1', content: '분석할 텍스트 내용' }
+     ]
+   });
+
+   // 텍스트 분석 결과 수신
+   socket.on('text-filter-result', (result) => {
+     console.log('텍스트 분석 결과:', result);
    });
    ```
 
@@ -116,6 +166,16 @@ docker:
 
 ## 확장 가능한 구조
 
-- 새로운 메시지 타입 추가 시: `MessageDto.MessageType`에 추가
-- 새로운 이벤트 핸들러 추가 시: `MessageSocketHandler`에 리스너 추가
-- 새로운 외부 서비스 연동 시: `infrastructure.connector` 패키지에 클라이언트 추가
+- **새로운 이벤트 카테고리 추가**: 새로운 핸들러 클래스를 `adapter.api.socketio` 패키지에 생성
+- **기존 카테고리에 이벤트 추가**: 해당 핸들러 클래스에 새로운 리스너 메서드 추가
+- **새로운 메시지 타입 추가**: `MessageDto.MessageType`에 추가
+- **새로운 외부 서비스 연동**: `infrastructure.connector` 패키지에 클라이언트 추가
+
+## 에러 코드 (Notion Failure Code 기준)
+- **CL101**: 필수필드 누락 및 잘못된 JSON 형식
+- **CL102**: 유효하지 않은 URL
+- **CL103**: 요청한도 초과
+- **SV101**: 외부서비스 연결 실패
+- **SV102**: 서버 과부하 및 점검
+- **AI301**: 이미지분석 중 오류
+- **AI302**: 이미지 분석 또는 다운로드 타임 아웃

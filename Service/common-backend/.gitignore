@@ -17,12 +17,7 @@ bin/
 !**/src/main/**/bin/
 !**/src/test/**/bin/
 
-### IntelliJ IDEA ###
-**/application.properties
-application.yml
-*.yaml
-
-.idea/
+../.idea/
 *.iws
 *.iml
 *.ipr
@@ -67,6 +62,8 @@ out/
 **/build/tmp/bootJar/
 **/build/tmp/jar/
 MANIFEST.MF
+
+**/problems-report.html
 
 ### 기타 임시 파일 ###
 *.lock

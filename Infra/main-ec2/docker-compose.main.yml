@@ -1,25 +1,50 @@
 # Infra/main-ec2/docker-compose.main.yml
-version: '3.8'
+# version: '3.8'
 
 services:
   # =====================================================================
   # Jenkins 서비스 제거 (jenkins-standalone.sh 으로 사전 별도 실행 필요)
   # =====================================================================
 
-  fastapi-ai-service:
+  fastapi-ai-image-service:
     build:
-      context: ../../AI/SSAFY-PJT2         # AI 서비스 경로 (git 구조와 동일)
-      dockerfile: Dockerfile                # AI/SSAFY-PJT2/Dockerfile 사용
-    container_name: main-fastapi
+      context: ../../Service/ai-image-service
+      dockerfile: Dockerfile
+    container_name: main-ai-image
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8001:8000" # ← 호스트 8001 → 컨테이너 8000
     environment:
       - AI_MODEL_PATH=/app/models
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
-      - /home/ubuntu/app/models:/app/models     # ✅ EC2의 실제 모델 저장소
-      - /home/ubuntu/app/logs/fastapi:/app/logs # ✅ EC2의 실제 로그 저장소
+      - /home/ubuntu/app/models/image:/app/models
+      - /home/ubuntu/app/logs/ai-image:/app/logs
+    depends_on:
+      - redis
+    networks:
+      - main-network
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+
+  fastapi-ai-text-service:
+    build:
+      context: ../../Service/ai-text-service
+      dockerfile: Dockerfile
+    container_name: main-ai-text
+    ports:
+      - "127.0.0.1:8002:8000" # ← 호스트 8002 → 컨테이너 8000
+    environment:
+      - AI_MODEL_PATH=/app/models
+      - REDIS_URL=redis://redis:6379
+      - LOG_LEVEL=INFO
+    volumes:
+      - /home/ubuntu/app/models/text:/app/models
+      - /home/ubuntu/app/logs/ai-text:/app/logs
     depends_on:
       - redis
     networks:
@@ -36,24 +61,47 @@ services:
     container_name: main-redis
     command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:6380:6379"
     volumes:
       - redis-data:/data
     networks:
       - main-network
     restart: unless-stopped
 
-  extension-builder:
+  # extension-builder:
+  #   build:
+  #     context: ../../Front-End/SSAFY_PJT2    # Front-End 서비스 경로 (git 구조와 동일)
+  #     dockerfile: Dockerfile                  # Front-End/SSAFY_PJT2/Dockerfile 사용
+  #   container_name: main-extension-builder
+  #   volumes:
+  #     - extension-downloads:/var/www/html/downloads
+  #     - ./extension-web:/var/www/html       # nginx에서 서빙할 정적 파일
+  #   networks:
+  #     - main-network
+  #   restart: "no"                           # 빌드 완료 후 자동 종료
+
+  common-backend:
     build:
-      context: ../../Front-End/SSAFY_PJT2    # Front-End 서비스 경로 (git 구조와 동일)
-      dockerfile: Dockerfile                  # Front-End/SSAFY_PJT2/Dockerfile 사용
-    container_name: main-extension-builder
-    volumes:
-      - extension-downloads:/var/www/html/downloads
-      - ./extension-web:/var/www/html       # nginx에서 서빙할 정적 파일
+      context: ../../Service/common-backend
+      dockerfile: Dockerfile
+    container_name: main-backend
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9092:9092"
+    environment:
+      - FASTAPI_IMAGE_URL=http://fastapi-ai-image:8000
+      - FASTAPI_TEXT_URL=http://fastapi-ai-text:8000
+      - SPRING_PROFILES_ACTIVE=production
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - USE_REDIS=true
+      - SOCKETIO_HOST=0.0.0.0
+      - SOCKETIO_PORT=9092
+    depends_on:
+      - redis
     networks:
       - main-network
-    restart: "no"                           # 빌드 완료 후 자동 종료
+    restart: unless-stopped
 
   nginx:
     image: nginx:alpine
@@ -63,10 +111,12 @@ services:
       - "443:443"
     volumes:
       - ./logs/nginx:/var/log/nginx
-      - extension-downloads:/var/www/html/downloads  # 익스텐션 다운로드 파일
-      - ./extension-web:/var/www/html/extension     # 익스텐션 다운로드 페이지
+      - extension-downloads:/var/www/html/downloads
+      - ./extension-web:/var/www/html/extension
     depends_on:
-      - fastapi-ai-service
+      - fastapi-ai-image-service
+      - fastapi-ai-text-service
+      - common-backend
     networks:
       - main-network
     restart: unless-stopped

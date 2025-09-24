@@ -26,7 +26,14 @@
   "permissions": ["storage", "tabs", "offscreen"],
 
   "host_permissions": [
+<<<<<<< HEAD
     "<all_urls>"
+=======
+    "http://localhost:8000/*",
+    "http://localhost:8000/*",
+    "http://127.0.0.1:9092/*",
+    "http://localhost:9092/*"
+>>>>>>> 843ef94a2958cd20dddea033e7104b15d4f89498
   ],
 
   "content_scripts": [
@@ -49,6 +56,10 @@
     }
   ],
   "content_security_policy": {
+<<<<<<< HEAD
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' http://127.0.0.1:8000 ws://127.0.0.1:8000 http://localhost:8000 ws://localhost:8000;"
+=======
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http://127.0.0.1:9092 ws://127.0.0.1:9092 http://localhost:9092 ws://localhost:9092;"
+>>>>>>> 843ef94a2958cd20dddea033e7104b15d4f89498
   }
 }
