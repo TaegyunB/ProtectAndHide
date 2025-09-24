@@ -19,6 +19,7 @@ import java.util.Map;
 @Jacksonized
 @AllArgsConstructor
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
+@ToString
 public class TextAIRequest {
 
     private String pageUrl;  // 분석 대상 페이지 URL
@@ -41,6 +42,7 @@ public class TextAIRequest {
     @Jacksonized
     @AllArgsConstructor
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    @ToString
     public static class TextElement {
 
         private String elementId;  // 요소 식별자 -> DOM elementId
@@ -55,6 +57,7 @@ public class TextAIRequest {
     @Jacksonized
     @AllArgsConstructor
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    @ToString
     public static class TextData {
 
         private String text;  // 텍스트 내용
