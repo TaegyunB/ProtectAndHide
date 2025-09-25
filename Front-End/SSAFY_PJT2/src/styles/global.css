@@ -26,4 +26,15 @@
   body.is-popup h1 {
     margin: 0;
   }
+
+  /* 기본 블러 처리 */
+  .blur-default {
+    filter: blur(3px);
+    transition: filter 0.2s ease;
+  }
+
+  /* 호버 시 임시로 블러 해제 */
+  .blur-default:hover {
+    filter: blur(1px);
+  }
 }
