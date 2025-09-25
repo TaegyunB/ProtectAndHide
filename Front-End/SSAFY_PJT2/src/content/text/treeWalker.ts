@@ -59,6 +59,10 @@ export function* iterTextNodes(root: Node): Generator<Text> {
         skipped++;
         return NodeFilter.FILTER_REJECT;
       }
+      if (p.tagName === "I" || p.tagName === "button" || p.tagName === "a") {
+        skipped++;
+        return NodeFilter.FILTER_REJECT;
+      }
       if (!isVisible(p)) {
         skipped++;
         return NodeFilter.FILTER_REJECT;
