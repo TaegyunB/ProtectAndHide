@@ -1,117 +1,86 @@
 // src/utils/commitSettings.ts
 import {
-  getSettings,
-  updateSettings,
+  // 필요 시 getSettings를 계속 쓰고 있다면 남겨두세요. 안 쓰면 제거해도 됩니다.
   type Settings,
   type ImageFilterSettings,
   type TextFilterSettings,
-} from "./settings";
+} from './settings';
 
+/**
+ * 서버가 요구하는 최종 전송 스키마
+ */
 type OutgoingSettingsDoc = {
-  type: "settingsDoc";
+  type: 'settingsDoc';
   settings: {
     serviceEnabled: boolean;
     showIcon: boolean;
     filteringEnabled: boolean;
-    filterImage: string[];
-    filterText: string[];
+    filterImage: ImageFilterSettings;
+    filterText: TextFilterSettings;
   };
-  __meta?: { updatedAt: string };
+  __meta: { updatedAt: string };
 };
 
-// ---- 정규화: optional → required ----
+/** 옵션 필드가 있어도 서버로 보낼 때는 완전한(required) 형태로 보정 */
 function normalizeImage(
   base?: Partial<ImageFilterSettings>,
-  patch?: Partial<ImageFilterSettings>
+  patch?: Partial<ImageFilterSettings>,
 ): ImageFilterSettings {
   const enabled = (patch?.enabled ?? base?.enabled ?? true) as boolean;
-  const originalViewEnabled = (
-    patch?.originalViewEnabled ?? base?.originalViewEnabled ?? true
-  ) as boolean;
-  const categories = enabled ? (patch?.categories ?? base?.categories ?? []) : [];
+  const originalViewEnabled = (patch?.originalViewEnabled ??
+    base?.originalViewEnabled ??
+    true) as boolean;
+  const categories = enabled ? patch?.categories ?? base?.categories ?? [] : [];
   return { enabled, originalViewEnabled, categories };
 }
 
 function normalizeText(
   base?: Partial<TextFilterSettings>,
-  patch?: Partial<TextFilterSettings>
+  patch?: Partial<TextFilterSettings>,
 ): TextFilterSettings {
   const enabled = (patch?.enabled ?? base?.enabled ?? true) as boolean;
-  const originalViewEnabled = (
-    patch?.originalViewEnabled ?? base?.originalViewEnabled ?? true
-  ) as boolean;
-  const categories = enabled ? (patch?.categories ?? base?.categories ?? []) : [];
+  const originalViewEnabled = (patch?.originalViewEnabled ??
+    base?.originalViewEnabled ??
+    true) as boolean;
+  const categories = enabled ? patch?.categories ?? base?.categories ?? [] : [];
   return { enabled, originalViewEnabled, categories };
 }
 
-// ---- Settings → 서버 전송 스키마 ----
+/** Settings → 서버 전송용 문서 */
 function toOutgoingDoc(s: Settings): OutgoingSettingsDoc {
-  const img = s.filterImage;
-  const txt = s.filterText;
-
-  const serviceEnabled   = s.serviceEnabled !== false;
-  const showIcon         = s.showIcon !== false;       // UI 상태 그대로 (강제X)
-  const filteringEnabled = s.filteringEnabled !== false;
-
-  const filterImage: string[] = img && img.enabled ? (img.categories ?? []) : [];
-  const filterText: string[]  = txt && txt.enabled ? (txt.categories ?? []) : [];
-
   return {
-    type: "settingsDoc",
+    type: 'settingsDoc',
     settings: {
-      serviceEnabled,
-      showIcon,
-      filteringEnabled,
-      filterImage,
-      filterText,
+      serviceEnabled: s.serviceEnabled !== false,
+      showIcon: s.showIcon !== false,
+      filteringEnabled: s.filteringEnabled !== false,
+      filterImage: normalizeImage(undefined, s.filterImage),
+      filterText: normalizeText(undefined, s.filterText),
     },
     __meta: { updatedAt: new Date().toISOString() },
   };
 }
 
 /**
- * 확인 버튼에서 호출: 전체 설정을 서버로 전송.
- * 서버 브로드캐스트( settings-saved / settings-updated ) 또는 ACK 콜백 수신 시에만 저장.
+ * 설정 커밋: 오프스크린에 릴레이 → 소켓으로 "settings-update" 전송
+ * 주의: 서버는 emit ACK 콜백이 아니라 별도 이벤트("setting-updated"/"settings-updated")로 응답함
  */
-export async function commitSettingsUpdate(patch: Partial<Settings>) {
-  const current = await getSettings();
+export async function commitSettingsUpdate(settings: Settings) {
+  const payload = toOutgoingDoc(settings);
 
-  const merged: Settings = {
-    ...current,
-    ...patch,
-    filterImage: normalizeImage(current.filterImage, patch.filterImage),
-    filterText:  normalizeText(current.filterText,  patch.filterText),
-  };
-
-  const outgoing = toOutgoingDoc(merged);
-
-  const reqId =
-    (globalThis.crypto && "randomUUID" in globalThis.crypto)
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-
-  const ack = await new Promise<{ ok: boolean; data?: any; error?: string }>((resolve) => {
+  return new Promise<{ ok: boolean; [key: string]: any }>((resolve) => {
     chrome.runtime.sendMessage(
       {
-        topic: "OFFSCREEN:SETTINGS_COMMIT",
-        reqId,
-        // ✅ 서버 구현과 맞춤(하이픈 네이밍)
-        event: "settings-update",
-        data: outgoing,
+        topic: 'OFFSCREEN:SOCKET_EMIT',
+        event: 'settings-update', // ← 서버 이벤트명 (자바 서버에 맞춤)
+        data: payload, // ← 최종 JSON: { type, settings{…}, __meta.updatedAt }
         timeoutMs: 7000,
       },
-      (resp) => {
-        const err = chrome.runtime?.lastError;
-        if (err) return resolve({ ok: false, error: err.message });
-        resolve(resp as any);
-      }
+      (ack) => {
+        // 여기로는 아무 것도 안 올 수 있음(ACK 사용 안함). 그래도 콘솔은 남겨둠.
+        console.log('📥 commitSettingsUpdate ack (may be undefined):', ack);
+        resolve(ack ?? { ok: true }); // 오프스크린에서 실제 결과를 다시 push로 알려줌
+      },
     );
   });
-
-  if (ack.ok && ack.data && (ack.data.status === "saved" || ack.data.status === "updated")) {
-    await updateSettings(patch);
-    return { ok: true, server: ack.data };
-  }
-
-  return { ok: false, error: ack.error || "Server rejected or invalid ACK", server: ack.data };
 }
