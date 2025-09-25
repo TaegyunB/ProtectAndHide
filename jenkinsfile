@@ -107,6 +107,22 @@ pipeline {
                             cd ${MAIN_DEPLOY_PATH}
                             export $(cat .env | xargs)
                             
+                            # === AI 모델 파일 복사 ===
+                            echo "📥 AI 모델 파일 복사 중..."
+                            if [ -d "Service/ai-text-service/models" ]; then
+                                cp -r Service/ai-text-service/models/* models/text/ || true
+                                echo "✅ Text 모델 복사 완료"
+                            else
+                                echo "⚠️ Text 모델 소스 디렉토리 없음"
+                            fi
+
+                            if [ -d "Service/ai-image-service/models" ]; then
+                                cp -r Service/ai-image-service/models/* models/image/ || true
+                                echo "✅ Image 모델 복사 완료"
+                            else
+                                echo "⚠️ Image 모델 소스 디렉토리 없음"
+                            fi
+
                             # === 안전한 모델 파일 생성 ===
                             echo "📥 기본 모델 설정 중..."
                             if [ -d "models" ]; then
