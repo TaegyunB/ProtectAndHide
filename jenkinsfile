@@ -3,10 +3,8 @@ pipeline {
     agent any
     
     environment {
-        SUPPORT_EC2_IP = 'j13a207a.p.ssafy.io'
         GITLAB_REPO = 'https://lab.ssafy.com/s13-bigdata-dist-sub1/S13P21A207.git'
         MAIN_DEPLOY_PATH = '/home/ubuntu/app'
-        SUPPORT_DEPLOY_PATH = '/home/ubuntu/app'
     }
     
     stages {
@@ -101,8 +99,8 @@ pipeline {
                             rm -rf ${MAIN_DEPLOY_PATH}/{Service,Front-End,Infra}
 
                             # 메인 EC2에 필요한 폴더들을 내부 파일까지 완전히 복사
-                            cp -r Service ${MAIN_DEPLOY_PATH}
-                            cp -r Front-End ${MAIN_DEPLOY_PATH}
+                            cp -r Service ${MAIN_DEPLOY_PATH}/
+                            cp -r Front-End ${MAIN_DEPLOY_PATH}/
                             cp -r Infra ${MAIN_DEPLOY_PATH}/
                             cp $MAIN_ENV ${MAIN_DEPLOY_PATH}/.env
                             
