@@ -1,10 +1,13 @@
 package backend.SSAFY_PTJ2.infrastructure.cache;
 
-import backend.SSAFY_PTJ2.adapter.api.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.common.dto.UserSettings;
+import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.common.service.UserSettingsService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
+import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -12,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /**
  * Redis 기반 사용자 설정 서비스 구현체 - 개발자 A 담당
@@ -188,12 +192,16 @@ public class RedisUserSettingsService implements UserSettingsService {
 
         // 텍스트 필터 카테고리 변환
         List<String> textCategories = dtoSettings.getFilterText() != null && dtoSettings.getFilterText().isEnabled()
-            ? Arrays.asList(dtoSettings.getFilterText().getCategories())
+            ? dtoSettings.getFilterText().getCategories().stream()
+            .map(TextLabels::name)
+            .collect(Collectors.toList())
             : Collections.emptyList();
 
         // 이미지 필터 카테고리 변환
         List<String> imageCategories = dtoSettings.getFilterImage() != null && dtoSettings.getFilterImage().isEnabled()
-            ? Arrays.asList(dtoSettings.getFilterImage().getCategories())
+            ? dtoSettings.getFilterImage().getCategories().stream()
+            .map(ImageLabels::name)
+            .collect(Collectors.toList())
             : Collections.emptyList();
 
         return UserSettings.builder()
