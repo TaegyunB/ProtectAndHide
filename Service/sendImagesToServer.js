@@ -5,9 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const { io } = require('socket.io-client');
 
-async function sendImages(socketUrl, imagePaths, pageUrl) {
-  const socket = io(socketUrl);
 
+async function sendImages(socketUrl, imagePaths, pageUrl) {
+const socket = io(socketUrl);
   // Build the data array
   // 메타데이터와 바이너리 완전 분리                                                                                                                                                                                             
   const metadata = imagePaths.map((imgPath, idx) => ({
@@ -29,7 +29,8 @@ async function sendImages(socketUrl, imagePaths, pageUrl) {
 }
 
 // Usage example
-const images = ['./image1.jpg', './image2.jpg'];  // Replace with actual file paths
+const images = ['./shouldGore.jpeg'];  // Replace with actual file paths
 const socketServerUrl = 'http://localhost:9092';  // Replace with your server URL
 const pageUrl = 'https://news.example.com/article/123';
+
 sendImages(socketServerUrl, images, pageUrl);

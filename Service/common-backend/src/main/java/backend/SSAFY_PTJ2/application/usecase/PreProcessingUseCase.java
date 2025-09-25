@@ -2,6 +2,7 @@ package backend.SSAFY_PTJ2.application.usecase;
 
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingResult;
+import backend.SSAFY_PTJ2.domain.common.dto.UserSettings;
 
 import java.util.Optional;
 
@@ -48,4 +49,14 @@ public interface PreProcessingUseCase {
      * @param cacheHit 캐시 히트 여부
      */
     void collectPreProcessingMetrics(ProcessingRequest request, boolean cacheHit);
+
+    /**
+     * 사용자 설정 조회
+     * 세션 ID를 기반으로 사용자 필터링 설정을 조회합니다.
+     * 텍스트 분석에서 AI 요청 전에 사용자 설정이 필요할 때 사용됩니다.
+     *
+     * @param sessionId 세션 ID
+     * @return 사용자 설정 (없으면 null)
+     */
+    UserSettings getUserSettings(String sessionId);
 }

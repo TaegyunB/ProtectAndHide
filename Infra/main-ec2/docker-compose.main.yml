@@ -14,11 +14,13 @@ services:
     ports:
       - "127.0.0.1:8001:8000" # ← 호스트 8001 → 컨테이너 8000
     environment:
-      - AI_MODEL_PATH=/app/models
+      - MODEL_PATH=/app/models/image/student_ft_best.keras
+      - CLASSMAP_PATH=/app/models/image/class_mapping.json
+      - THRESH_PATH=/app/models/image/thresholds.json
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
-      - /home/ubuntu/app/models/image:/app/models
+      - /home/ubuntu/app/models:/app/models
       - /home/ubuntu/app/logs/ai-image:/app/logs
     depends_on:
       - redis
@@ -43,7 +45,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
-      - /home/ubuntu/app/models/text:/app/models
+      - /home/ubuntu/app/models:/app/models
       - /home/ubuntu/app/logs/ai-text:/app/logs
     depends_on:
       - redis
