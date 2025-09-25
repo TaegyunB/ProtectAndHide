@@ -1,34 +1,58 @@
 // src/utils/settings.ts
 import { storage } from './chromeStore';
 
-/** ===== 하위 타입 ===== */
-export type ImageFilterSettings = {
-  enabled: boolean;
-  originalViewEnabled: boolean;
-  crimeEnabled: boolean;
-  accidentEnabled: boolean;
-  horrorEnabled: boolean;
-  goreEnabled: boolean;
-  sexualEnabled: boolean;
-};
+/** ===== 카테고리 타입 ===== */
+export type ImageFilterCategory =
+  | 'CRIME'
+  | 'ACCIDENT'
+  | 'HORROR'
+  | 'GORE'
+  | 'SEXUAL';
 
-export type TextFilterSettings = {
+export type TextFilterCategory =
+  | 'POLITICS'
+  | 'INSULT'
+  | 'SEXUAL'
+  | 'AD'
+  | 'VIOLENCE';
+
+export const ALL_IMAGE_CATEGORIES: ImageFilterCategory[] = [
+  'CRIME',
+  'ACCIDENT',
+  'HORROR',
+  'GORE',
+  'SEXUAL',
+];
+
+export const ALL_TEXT_CATEGORIES: TextFilterCategory[] = [
+  'POLITICS',
+  'INSULT',
+  'SEXUAL',
+  'AD',
+  'VIOLENCE',
+];
+
+/** ===== 하위 타입 ===== */
+export interface ImageFilterSettings {
   enabled: boolean;
   originalViewEnabled: boolean;
-  swearingEnabled: boolean;
-  politicsEnabled: boolean;
-  adsEnabled: boolean;
-  sexualEnabled: boolean;
-};
+  categories: ImageFilterCategory[];
+}
+
+export interface TextFilterSettings {
+  enabled: boolean;
+  originalViewEnabled: boolean;
+  categories: TextFilterCategory[];
+}
 
 /** ===== 루트 Settings ===== */
-export type Settings = {
+export interface Settings {
   serviceEnabled?: boolean;
   showIcon?: boolean;
   filteringEnabled?: boolean;
   filterImage?: ImageFilterSettings;
   filterText?: TextFilterSettings;
-};
+}
 
 /** ===== 메타/문서 ===== */
 type Meta = { updatedAt: number; source?: 'local' | 'sync' | 'app' };
@@ -41,20 +65,13 @@ const LOCAL_OVERRIDE_KEY = 'settingsOverrideDoc';
 const IMG_DEFAULTS: ImageFilterSettings = {
   enabled: true,
   originalViewEnabled: true,
-  crimeEnabled: true,
-  accidentEnabled: true,
-  horrorEnabled: true,
-  goreEnabled: true,
-  sexualEnabled: true,
+  categories: [...ALL_IMAGE_CATEGORIES],
 };
 
 const TXT_DEFAULTS: TextFilterSettings = {
   enabled: true,
   originalViewEnabled: true,
-  swearingEnabled: true,
-  politicsEnabled: true,
-  adsEnabled: true,
-  sexualEnabled: true,
+  categories: [...ALL_TEXT_CATEGORIES],
 };
 
 const ROOT_DEFAULTS: Required<
@@ -72,28 +89,46 @@ function normalize(s: Settings): Settings {
   return {
     ...ROOT_DEFAULTS,
     ...s,
-    filterImage: { ...IMG_DEFAULTS, ...(s.filterImage || {}) },
-    filterText: { ...TXT_DEFAULTS, ...(s.filterText || {}) },
+    filterImage: {
+      ...IMG_DEFAULTS,
+      ...(s.filterImage || {}),
+      categories:
+        s.filterImage?.enabled === false
+          ? []
+          : s.filterImage?.categories ?? IMG_DEFAULTS.categories,
+    },
+    filterText: {
+      ...TXT_DEFAULTS,
+      ...(s.filterText || {}),
+      categories:
+        s.filterText?.enabled === false
+          ? []
+          : s.filterText?.categories ?? TXT_DEFAULTS.categories,
+    },
   };
 }
+
 function withMeta(s: Settings, meta: Partial<Meta> = {}): SettingsDoc {
   return {
     settings: normalize(s),
     __meta: { updatedAt: now(), source: 'app', ...meta },
   };
 }
+
 function pickDoc(obj: any, key = KEY): SettingsDoc | null {
   if (!obj || typeof obj !== 'object') return null;
   const doc = obj[key] as SettingsDoc | undefined;
   if (!doc || !doc.__meta || !doc.settings) return null;
   return doc;
 }
+
 async function writeBoth(doc: SettingsDoc) {
   await Promise.all([
     storage.set('local', { [KEY]: doc }),
     storage.set('sync', { [KEY]: doc }),
   ]);
 }
+
 function newer(a: SettingsDoc | null, b: SettingsDoc | null): SettingsDoc {
   if (a && b) return a.__meta.updatedAt >= b.__meta.updatedAt ? a : b;
   if (a) return a;
@@ -101,68 +136,24 @@ function newer(a: SettingsDoc | null, b: SettingsDoc | null): SettingsDoc {
   return withMeta({});
 }
 
-/** 레거시 { settings: { filter: { image/text } } } 흡수 */
-function absorbLegacy(base: Settings, legacyLike: any): Settings {
-  if (!legacyLike || typeof legacyLike !== 'object') return base;
-
-  const maybe =
-    legacyLike.settings && typeof legacyLike.settings === 'object'
-      ? legacyLike.settings
-      : legacyLike;
-
-  const legacyFilter =
-    maybe.filter && typeof maybe.filter === 'object' ? maybe.filter : {};
-  const legacyImage =
-    legacyFilter.image && typeof legacyFilter.image === 'object'
-      ? legacyFilter.image
-      : {};
-  const legacyText =
-    legacyFilter.text && typeof legacyFilter.text === 'object'
-      ? legacyFilter.text
-      : {};
-
-  const merged: Settings = {
-    ...base,
-    ...maybe,
-    filterImage: { ...base.filterImage, ...legacyImage },
-    filterText: { ...base.filterText, ...legacyText },
-  };
-  delete (merged as any).filter;
-  return normalize(merged);
-}
-
-/** 앱 시작 시 병합/정합 확보 + 레거시 자동 제거 */
+/** 앱 시작 시 병합/정합 확보 */
 export async function initSettings(): Promise<Settings> {
-  const [localRaw, syncRaw, overrideRaw, legacyLocal, legacySync] =
-    await Promise.all([
-      storage.get<any>('local', KEY),
-      storage.get<any>('sync', KEY),
-      storage.get<any>('local', LOCAL_OVERRIDE_KEY),
-      storage.get<any>('local', 'settings'), // 레거시
-      storage.get<any>('sync', 'settings'), // 레거시
-    ]);
+  const [localRaw, syncRaw, overrideRaw] = await Promise.all([
+    storage.get<any>('local', KEY),
+    storage.get<any>('sync', KEY),
+    storage.get<any>('local', LOCAL_OVERRIDE_KEY),
+  ]);
 
   const localDoc = pickDoc(localRaw);
   const syncDoc = pickDoc(syncRaw);
   const overrideDoc = pickDoc(overrideRaw, LOCAL_OVERRIDE_KEY);
 
-  // eslint-disable-next-line prefer-const
-  let winner: SettingsDoc = overrideDoc ?? newer(localDoc, syncDoc);
-
-  let candidate = winner ? winner.settings : normalize({});
-  candidate = absorbLegacy(candidate, legacyLocal);
-  candidate = absorbLegacy(candidate, legacySync);
-
-  // 레거시 키 자동 삭제 (양쪽 영역)
-  await Promise.all([
-    storage.remove('local', 'settings'),
-    storage.remove('sync', 'settings'),
-  ]);
+  const winner: SettingsDoc = overrideDoc ?? newer(localDoc, syncDoc);
+  const candidate = winner ? winner.settings : normalize({});
 
   const sealed = withMeta(candidate, { source: 'app' });
   await writeBoth(sealed);
 
-  // override는 1회성
   if (overrideDoc) {
     await storage.remove('local', LOCAL_OVERRIDE_KEY);
   }
@@ -189,48 +180,29 @@ export async function setSettings(next: Settings): Promise<void> {
 }
 
 /** 부분 저장 (깊은 병합) */
-// export async function updateSettings(
-//   patch: Partial<Settings>,
-// ): Promise<Settings> {
-//   const current = await getSettings();
-
-//   const merged: Settings = normalize({
-//     ...current,
-//     ...patch,
-//     filterImage: { ...current.filterImage, ...(patch.filterImage || {}) },
-//     filterText: { ...current.filterText, ...(patch.filterText || {}) },
-//   });
-
-//   await setSettings(merged);
-//   return merged;
-// }
-
 export async function updateSettings(
   patch: Partial<Settings>,
 ): Promise<Settings> {
   const current = await getSettings();
 
-  const mergedImage = {
-    ...(current.filterImage ?? IMG_DEFAULTS),
-    ...(patch.filterImage ?? {}),
-  } as ImageFilterSettings;
-
-  const mergedText = {
-    ...(current.filterText ?? TXT_DEFAULTS),
-    ...(patch.filterText ?? {}),
-  } as TextFilterSettings;
-
   const merged: Settings = normalize({
     ...current,
     ...patch,
-    filterImage: mergedImage,
-    filterText: mergedText,
+    filterImage: {
+      ...IMG_DEFAULTS,
+      ...(current.filterImage ?? {}),
+      ...(patch.filterImage ?? {}),
+    },
+    filterText: {
+      ...TXT_DEFAULTS,
+      ...(current.filterText ?? {}),
+      ...(patch.filterText ?? {}),
+    },
   });
 
   await setSettings(merged);
   return merged;
 }
-
 
 /** 디버그 */
 export async function debugDumpSettings() {
