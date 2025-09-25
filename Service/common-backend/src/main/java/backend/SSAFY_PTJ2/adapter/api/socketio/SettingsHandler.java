@@ -1,21 +1,26 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
+import backend.SSAFY_PTJ2.adapter.api.dto.ErrorSocketDto;
+import backend.SSAFY_PTJ2.adapter.api.dto.SettingsSavedDto;
+import backend.SSAFY_PTJ2.adapter.api.dto.SettingsUpdatedDto;
+import backend.SSAFY_PTJ2.application.ProcessingOrchestrator;
 import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
-import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.domain.common.service.SessionFilterService;
 import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
-import backend.SSAFY_PTJ2.global.response.exception.GeneralException;
-import backend.SSAFY_PTJ2.global.response.status.ErrorStatus;
+
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.DataListener;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.time.LocalDateTime;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+
+import backend.SSAFY_PTJ2.global.response.status.SocketErrorStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
@@ -35,6 +40,7 @@ public class SettingsHandler {
     private final SocketIOServer socketIOServer;
     private final SessionFilterService sessionFilterService;
     private final ObjectMapper objectMapper;
+    private final ProcessingOrchestrator processingOrchestrator;
 
     @PostConstruct
     public void registerEventListeners() {
@@ -47,49 +53,34 @@ public class SettingsHandler {
      * 사용자 개인 필터링 설정 전송
      */
     private void registerUserSettingsListener() {
-        DataListener<Object> onUserSettings = (client, data, ackSender) -> {
+        DataListener<UserSettingsDto> onUserSettings = (client, dto, ackSender) -> {
             String sessionId = client.getSessionId().toString();
-            log.info("사용자 설정 수신: {} from {}", sessionId);
+            log.info("사용자 설정 수신: {} from {}", dto, sessionId);
 
             try {
-                // Jackson으로 자동 변환
-                UserSettingsDto dto = objectMapper.convertValue(data, UserSettingsDto.class);
+                // // Jackson으로 자동 변환
+                // UserSettingsDto dto = objectMapper.convertValue(data, UserSettingsDto.class);
 
-                // 이미지 필터 저장
-                if (dto.getSettings().getFilterImage() != null
-                        && dto.getSettings().getFilterImage().getCategories() != null) {
+                // 추후 값 자체에 대한 확인 필요
+                // validateUserSettings(dto);
 
-                    Set<ImageLabels> imageFilters = new HashSet<>(
-                            dto.getSettings().getFilterImage().getCategories()
-                    );
-                    boolean originalViewEnabled = dto.getSettings().getFilterImage().isOriginalViewEnabled();
-
-                    sessionFilterService.saveImageFilterSettings(sessionId, imageFilters, originalViewEnabled);
-                }
-
-                // 텍스트 필터 저장
-                if (dto.getSettings().getFilterText() != null
-                        && dto.getSettings().getFilterText().getCategories() != null) {
-
-                    Set<TextLabels> textFilters = new HashSet<>(
-                            dto.getSettings().getFilterText().getCategories()
-                    );
-                    boolean originalViewEnabled = dto.getSettings().getFilterText().isOriginalViewEnabled();
-
-                    sessionFilterService.saveTextFilterSettings(sessionId, textFilters, originalViewEnabled);
-                }
-                log.info("사용자 설정 저장 완료: {}", sessionId);
+                processUserSettings(sessionId, dto);
 
                 // settings-saved 응답 전송
-                client.sendEvent("settings-saved", createSuccessResponse("사용자 설정이 성공적으로 저장되었습니다."));
+                client.sendEvent("settings-saved",
+                    SettingsSavedDto.builder()
+                        .updatedAt(LocalDateTime.now().toString()) // 추후 저장소에 저장된 시각을 처리하는 것이 좋음
+                        .status("updated")
+                        .build()
+                );
 
             } catch (Exception e) {
                 log.error("사용자 설정 처리 중 오류 발생: {}", e.getMessage(), e);
-                client.sendEvent("error", createErrorResponse("SV101", "설정 저장 실패"));
+                client.sendEvent("error", createErrorResponse(SocketErrorStatus.USER_SETTING_UPDATE_FAIL));
             }
         };
 
-        socketIOServer.addEventListener("user-settings", Object.class, onUserSettings);
+        socketIOServer.addEventListener("user-settings", UserSettingsDto.class, onUserSettings);
     }
 
     /**
@@ -97,40 +88,50 @@ public class SettingsHandler {
      * 사용자 설정 변경 요청
      */
     private void registerSettingsUpdateListener() {
-        DataListener<Object> onSettingsUpdate = (client, data, ackSender) -> {
-            log.info("설정 업데이트 요청: {} from {}", data, client.getSessionId());
+        DataListener<UserSettingsDto> onSettingsUpdate = (client, dto, ackSender) -> {
+            String sessionId = client.getSessionId().toString();
+            log.info("설정 업데이트 요청: {} from {}", dto, client.getSessionId());
             try {
-                // TODO: 설정 업데이트 검증 및 처리 로직
-                // - 변경할 설정 항목 검증
-                // - 기존 설정과 병합
-                // - 데이터베이스 업데이트
 
-                validateSettingsUpdate(data);
-
-                // 설정 업데이트 처리
-                processSettingsUpdate(client.getSessionId().toString(), data);
+                processSettingsUpdate(sessionId, dto);
 
                 // settings-saved 응답 전송
-                client.sendEvent("settings-saved", createSuccessResponse("설정이 성공적으로 업데이트되었습니다."));
+                client.sendEvent("setting-updated",
+                    SettingsUpdatedDto.builder()
+                        .status("saved")
+                        .appliedAt(LocalDateTime.now().toString()) // 추후 저장소에 저장되었을 시각으로 변경해야함
+                    );
 
                 log.info("설정 업데이트 완료: {}", client.getSessionId());
-
+                client.sendEvent("settings-updated",
+                    SettingsUpdatedDto.builder()
+                        .appliedAt(LocalDateTime.now().toString())
+                        .status("updated")
+                        .build());
             } catch (ValidationException e) {
                 log.warn("설정 업데이트 검증 실패: {}", e.getMessage());
-                client.sendEvent("error", createErrorResponse(e.getErrorCode(), e.getMessage()));
+                client.sendEvent("error", createErrorResponse(SocketErrorStatus.USER_SETTING_VALIDATION_FAIL));
             } catch (Exception e) {
                 log.error("설정 업데이트 처리 중 오류 발생: {}", e.getMessage(), e);
-                client.sendEvent("error", createErrorResponse("SV102", "서버 과부하 및 점검"));
+                client.sendEvent("error", createErrorResponse(SocketErrorStatus.USER_SETTING_UPDATE_FAIL));
             }
         };
 
-        socketIOServer.addEventListener("settings-update", Object.class, onSettingsUpdate);
+        socketIOServer.addEventListener("settings-update", UserSettingsDto.class, onSettingsUpdate);
+    }
+
+    private ErrorSocketDto createErrorResponse(SocketErrorStatus errorStatus) {
+        return ErrorSocketDto.builder()
+            .isError(true)
+            .errorCode(errorStatus.getCode())
+            .message(errorStatus.getMessage())
+            .build();
     }
 
     /**
      * 사용자 설정 데이터 검증
      */
-    private void validateUserSettings(Object data) {
+    private void validateUserSettings(UserSettingsDto data) {
         if (data == null) {
             throw new ValidationException("CL101", "필수필드 누락 및 잘못된 JSON 형식");
         }
@@ -144,7 +145,7 @@ public class SettingsHandler {
     /**
      * 설정 업데이트 데이터 검증
      */
-    private void validateSettingsUpdate(Object data) {
+    private void validateSettingsUpdate(UserSettingsDto data) {
         if (data == null) {
             throw new ValidationException("CL101", "필수필드 누락 및 잘못된 JSON 형식");
         }
@@ -157,54 +158,40 @@ public class SettingsHandler {
     /**
      * 사용자 설정 처리
      */
-    private void processUserSettings(String sessionId, Object data) {
-        // TODO: 실제 설정 저장 로직 구현
-        // - 데이터베이스에 사용자 설정 저장
-        // - 캐시에 설정 정보 저장
-        // - 세션별 설정 관리
+    private void processUserSettings(String sessionId, UserSettingsDto dto) {
+        if (dto.getSettings().getFilterImage() != null
+            && dto.getSettings().getFilterImage().getCategories() != null) {
+
+            Set<ImageLabels> imageFilters = new HashSet<>(
+                dto.getSettings().getFilterImage().getCategories()
+            );
+            boolean originalViewEnabled = dto.getSettings().getFilterImage().isOriginalViewEnabled();
+
+            sessionFilterService.saveImageFilterSettings(sessionId, imageFilters, originalViewEnabled);
+        }
+
+        // 텍스트 필터 저장
+        if (dto.getSettings().getFilterText() != null
+            && dto.getSettings().getFilterText().getCategories() != null) {
+
+            Set<TextLabels> textFilters = new HashSet<>(
+                dto.getSettings().getFilterText().getCategories()
+            );
+            boolean originalViewEnabled = dto.getSettings().getFilterText().isOriginalViewEnabled();
+
+            sessionFilterService.saveTextFilterSettings(sessionId, textFilters, originalViewEnabled);
+        }
+        log.info("사용자 설정 저장 완료: {}", sessionId);
     }
 
     /**
      * 설정 업데이트 처리
      */
-    private void processSettingsUpdate(String sessionId, Object data) {
-        // TODO: 실제 설정 업데이트 로직 구현
-        // - 기존 설정과 새 설정 병합
-        // - 데이터베이스 업데이트
-        // - 캐시 갱신
+    private void processSettingsUpdate(String sessionId, UserSettingsDto dto) {
+        //업데이트도 설정과 동일. 어차피 업데이트할때에도 모든 설정을 다 보내온다.
+        processUserSettings(sessionId, dto);
     }
 
-    /**
-     * 성공 응답 객체 생성
-     */
-    private Object createSuccessResponse(String message) {
-        return new SettingsResponse(true, message, null, System.currentTimeMillis());
-    }
-
-    /**
-     * 에러 응답 객체 생성
-     */
-    private Object createErrorResponse(String errorCode, String message) {
-        return new SettingsResponse(false, message, errorCode, System.currentTimeMillis());
-    }
-
-    /**
-     * 설정 응답 DTO 클래스
-     */
-    private static class SettingsResponse {
-        public final boolean success;
-        public final String message;
-        public final String errorCode;
-        public final long timestamp;
-        public final String category = "개인 설정";
-
-        public SettingsResponse(boolean success, String message, String errorCode, long timestamp) {
-            this.success = success;
-            this.message = message;
-            this.errorCode = errorCode;
-            this.timestamp = timestamp;
-        }
-    }
 
     /**
      * 검증 예외 클래스
