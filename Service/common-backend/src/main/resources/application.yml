@@ -27,6 +27,14 @@ spring:
     active: dev  # 로컬에서 아무 설정 없이 실행하면 'dev' 프로필이 기본으로 적용됩니다. 배포 시 환경 변수로 'production'으로 덮어쓰세요.
   application:
     name: common-backend
+  data:
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 10
+          max-idle: 10
+          min-idle: 2
+          max-wait: 3000ms
 
 # 필터 설정
 filter:
@@ -64,7 +72,10 @@ socketio:
 spring:
   application:
     name: common-backend
-
+  data:
+    redis:
+      host: localhost
+      port: ${REDIS_PORT:6380}
 # AI 통신 클라이언트 설정값
 ai:
   image:
@@ -81,12 +92,6 @@ ai:
     jitter: 0.3
   upload:
     max-bytes: 10485760  # 10MB
-    data:
-      redis:
-        host: localhost
-
-filter:
-  use-redis: false
 
 logging:
   level:
@@ -113,14 +118,15 @@ socketio:
 spring:
   data:
     redis:
-      host: redis
+      host: redis  # Docker 컨테이너 간 통신: 서비스명으로 접근
+      port: 6380   # Docker Compose에서 설정한 환경변수 REDIS_PORT=6380 사용
 
 # AI 컨테이너 설정 (컨테이너 간 네트워크 통신)
 ai:
   image:
-    base-url: "http://fastapi-ai-image-service:8000"    # 이미지 AI 컨테이너명:내부포트
+    base-url: "http://fastapi-ai-image-service:8000"    # Docker Compose 서비스명:내부포트
   text:
-    base-url: "http://fastapi-ai-text-service:8000"     # 텍스트 AI 컨테이너명:내부포트
+    base-url: "http://fastapi-ai-text-service:8000"     # Docker Compose 서비스명:내부포트
 
 filter:
   use-redis: true
