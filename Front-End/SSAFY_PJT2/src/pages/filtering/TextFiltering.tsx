@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import ToggleButton from '../../components/commons/ToggleButton';
 import SnackBar from '../../components/commons/SnackBar';
 import { useToggleChanges } from '../../hooks/useToggleChanges';
@@ -6,6 +6,8 @@ import { theme } from '../../styles/theme';
 import {
   getSettings,
   initSettings,
+  updateSettings, // ✅ 추가
+  type Settings, // ✅ 추가
   type TextFilterSettings,
   type TextFilterCategory,
   ALL_TEXT_CATEGORIES,
@@ -23,7 +25,7 @@ const CATEGORY_LABELS: Record<TextFilterCategory, string> = {
   INSULT: '욕설·비난',
   SEXUAL: '성적 컨텐츠',
   ADS: '광고·봇',
-  VIOLENCE: '폭력'
+  VIOLENCE: '폭력',
 };
 
 const TextFiltering: React.FC = () => {
@@ -31,20 +33,26 @@ const TextFiltering: React.FC = () => {
 
   // UI state
   const [enabled, setEnabled] = useState<boolean>(TXT_DEFAULTS.enabled);
-  const [originalViewEnabled, setOriginalViewEnabled] = useState<boolean>(TXT_DEFAULTS.originalViewEnabled);
-  const [categories, setCategories] = useState<TextFilterCategory[]>(TXT_DEFAULTS.categories);
+  const [originalViewEnabled, setOriginalViewEnabled] = useState<boolean>(
+    TXT_DEFAULTS.originalViewEnabled,
+  );
+  const [categories, setCategories] = useState<TextFilterCategory[]>(
+    TXT_DEFAULTS.categories,
+  );
 
   // 원본(ACK 성공 시에만 갱신)
   const [origEnabled, setOrigEnabled] = useState<boolean>(TXT_DEFAULTS.enabled);
-  const [origOriginalViewEnabled, setOrigOriginalViewEnabled] = useState<boolean>(TXT_DEFAULTS.originalViewEnabled);
-  const [origCategories, setOrigCategories] = useState<TextFilterCategory[]>(TXT_DEFAULTS.categories);
+  const [origOriginalViewEnabled, setOrigOriginalViewEnabled] =
+    useState<boolean>(TXT_DEFAULTS.originalViewEnabled);
+  const [origCategories, setOrigCategories] = useState<TextFilterCategory[]>(
+    TXT_DEFAULTS.categories,
+  );
 
-  const {
-    showSnackbar,
-    addPendingChange,
-    confirmChanges,
-    getSnackbarMessage,
-  } = useToggleChanges();
+  // ✅ 추가: 서버에 보낸 "완전한 Settings" 보관
+  const pendingSaveRef = useRef<Settings | null>(null);
+
+  const { showSnackbar, addPendingChange, confirmChanges, getSnackbarMessage } =
+    useToggleChanges();
 
   // 초기 로드
   useEffect(() => {
@@ -57,7 +65,7 @@ const TextFiltering: React.FC = () => {
         categories:
           s.filterText?.enabled === false
             ? []
-            : (s.filterText?.categories ?? TXT_DEFAULTS.categories),
+            : s.filterText?.categories ?? TXT_DEFAULTS.categories,
       };
       setEnabled(loaded.enabled);
       setOriginalViewEnabled(loaded.originalViewEnabled);
@@ -71,7 +79,59 @@ const TextFiltering: React.FC = () => {
     })();
   }, []);
 
-  // chrome.storage 외부 변경 반영
+  // ✅ 추가: 오프스크린 → 성공/실패 처리
+  useEffect(() => {
+    const onMsg = async (msg: any) => {
+      if (msg?.topic === 'OFFSCREEN:SETTINGS_ACK') {
+        if (pendingSaveRef.current) {
+          try {
+            await updateSettings(pendingSaveRef.current); // 영구 저장
+            const fin = pendingSaveRef.current;
+            const txt = fin.filterText ?? TXT_DEFAULTS;
+
+            setEnabled(!!txt.enabled);
+            setOriginalViewEnabled(!!txt.originalViewEnabled);
+            setCategories(txt.categories ?? []);
+
+            setOrigEnabled(!!txt.enabled);
+            setOrigOriginalViewEnabled(!!txt.originalViewEnabled);
+            setOrigCategories(txt.categories ?? []);
+          } finally {
+            pendingSaveRef.current = null;
+          }
+        }
+        confirmChanges();
+      }
+
+      if (msg?.topic === 'OFFSCREEN:SETTINGS_ERROR') {
+        const cur = await getSettings();
+        const txt = {
+          ...TXT_DEFAULTS,
+          ...(cur.filterText ?? {}),
+          categories:
+            cur.filterText?.enabled === false
+              ? []
+              : cur.filterText?.categories ?? TXT_DEFAULTS.categories,
+        };
+
+        setEnabled(txt.enabled);
+        setOriginalViewEnabled(txt.originalViewEnabled);
+        setCategories(txt.categories);
+
+        setOrigEnabled(txt.enabled);
+        setOrigOriginalViewEnabled(txt.originalViewEnabled);
+        setOrigCategories(txt.categories);
+
+        pendingSaveRef.current = null;
+        confirmChanges();
+      }
+    };
+
+    chrome.runtime.onMessage.addListener(onMsg);
+    return () => chrome.runtime.onMessage.removeListener(onMsg);
+  }, [confirmChanges]);
+
+  // chrome.storage 외부 변경 반영 (원코드 유지)
   useEffect(() => {
     const onChanged = (
       changes: { [key: string]: chrome.storage.StorageChange },
@@ -86,7 +146,7 @@ const TextFiltering: React.FC = () => {
             categories:
               s.filterText.enabled === false
                 ? []
-                : (s.filterText.categories ?? []),
+                : s.filterText.categories ?? [],
           };
           setEnabled(txt.enabled);
           setOriginalViewEnabled(txt.originalViewEnabled);
@@ -102,7 +162,9 @@ const TextFiltering: React.FC = () => {
   const onToggleEnabled = useCallback(() => {
     const next = !enabled;
     setEnabled(next);
-    addPendingChange('text.enabled', next, origEnabled, () => Promise.resolve());
+    addPendingChange('text.enabled', next, origEnabled, () =>
+      Promise.resolve(),
+    );
 
     if (!next) {
       setCategories([]);
@@ -114,25 +176,41 @@ const TextFiltering: React.FC = () => {
   const onToggleOriginalView = useCallback(() => {
     const next = !originalViewEnabled;
     setOriginalViewEnabled(next);
-    addPendingChange('text.originalViewEnabled', next, origOriginalViewEnabled, () => Promise.resolve());
+    addPendingChange(
+      'text.originalViewEnabled',
+      next,
+      origOriginalViewEnabled,
+      () => Promise.resolve(),
+    );
   }, [originalViewEnabled, origOriginalViewEnabled, addPendingChange]);
 
-  const onToggleCategory = useCallback((cat: TextFilterCategory) => {
-    let nextCats: TextFilterCategory[];
-    if (categories.includes(cat)) {
-      nextCats = categories.filter((c) => c !== cat);
-    } else {
-      nextCats = [...categories, cat];
-    }
-    setCategories(nextCats);
+  const onToggleCategory = useCallback(
+    (cat: TextFilterCategory) => {
+      let nextCats: TextFilterCategory[];
+      if (categories.includes(cat)) {
+        nextCats = categories.filter((c) => c !== cat);
+      } else {
+        nextCats = [...categories, cat];
+      }
+      setCategories(nextCats);
 
-    const wasOn = origCategories.includes(cat);
-    addPendingChange(`text.category.${cat}`, nextCats.includes(cat), wasOn, () => Promise.resolve());
-  }, [categories, origCategories, addPendingChange]);
+      const wasOn = origCategories.includes(cat);
+      addPendingChange(
+        `text.category.${cat}`,
+        nextCats.includes(cat),
+        wasOn,
+        () => Promise.resolve(),
+      );
+    },
+    [categories, origCategories, addPendingChange],
+  );
 
   // --- 확인: 한 번에 소켓 커밋 ---
   const onConfirm = useCallback(async () => {
-    const patch = {
+    // 1) 현재 저장된 전체 설정을 읽고 → 텍스트 설정만 덮어씀 (다른 설정 보존)
+    const current = await getSettings();
+    const full: Settings = {
+      ...current,
       filterText: {
         enabled,
         originalViewEnabled,
@@ -140,22 +218,32 @@ const TextFiltering: React.FC = () => {
       },
     };
 
-    console.log('[OPTIONS][TXT] commit start', patch);
-    const res = await commitSettingsUpdate(patch);
-    if (res.ok) {
-      console.log('[OPTIONS][TXT] commit OK', res.server);
-      setOrigEnabled(enabled);
-      setOrigOriginalViewEnabled(originalViewEnabled);
-      setOrigCategories(enabled ? categories : []);
-      confirmChanges();
-    } else {
-      console.error('[OPTIONS][TXT] commit FAIL', res.error || res.server);
-      setEnabled(origEnabled);
-      setOriginalViewEnabled(origOriginalViewEnabled);
-      setCategories(origCategories);
+    console.log('[OPTIONS][TXT] commit start', full);
+
+    // 2) 보낸 값 보관 → ACK에서 저장/확정
+    pendingSaveRef.current = full;
+
+    // 3) 소켓 커밋
+    const res = await commitSettingsUpdate(full);
+
+    // 4) 전송 단계에서 즉시 실패한 경우만 즉시 복구
+    if (!res?.ok) {
+      const cur = await getSettings();
+      const txt = {
+        ...TXT_DEFAULTS,
+        ...(cur.filterText ?? {}),
+        categories:
+          cur.filterText?.enabled === false
+            ? []
+            : cur.filterText?.categories ?? TXT_DEFAULTS.categories,
+      };
+      setEnabled(txt.enabled);
+      setOriginalViewEnabled(txt.originalViewEnabled);
+      setCategories(txt.categories);
+      pendingSaveRef.current = null;
       confirmChanges();
     }
-  }, [enabled, originalViewEnabled, categories, origEnabled, origOriginalViewEnabled, origCategories, confirmChanges]);
+  }, [enabled, originalViewEnabled, categories, confirmChanges]);
 
   if (loading) return <div>불러오는 중…</div>;
 
@@ -190,7 +278,10 @@ const TextFiltering: React.FC = () => {
             </p>
           </div>
           <div className="mr-8">
-            <ToggleButton isOn={originalViewEnabled} onToggle={onToggleOriginalView} />
+            <ToggleButton
+              isOn={originalViewEnabled}
+              onToggle={onToggleOriginalView}
+            />
           </div>
         </div>
       </div>
@@ -200,7 +291,9 @@ const TextFiltering: React.FC = () => {
         {ALL_TEXT_CATEGORIES.map((cat, idx, arr) => (
           <div
             key={cat}
-            className={`flex items-center py-4 px-8 ${idx < arr.length - 1 ? 'border-b border-gray-200' : ''}`}
+            className={`flex items-center py-4 px-8 ${
+              idx < arr.length - 1 ? 'border-b border-gray-200' : ''
+            }`}
           >
             <span className={`text-xl text-${theme.myBlack} ml-2`}>
               {CATEGORY_LABELS[cat]}
