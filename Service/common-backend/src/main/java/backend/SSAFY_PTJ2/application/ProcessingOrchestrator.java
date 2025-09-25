@@ -5,6 +5,7 @@ import backend.SSAFY_PTJ2.application.usecase.PreProcessingUseCase;
 import backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingResult;
+import backend.SSAFY_PTJ2.domain.common.dto.UserSettings;
 import backend.SSAFY_PTJ2.domain.common.service.ProcessingScheduler;
 import backend.SSAFY_PTJ2.infrastructure.ai.adapter.ImageAIAnalysisClient;
 import backend.SSAFY_PTJ2.infrastructure.ai.adapter.TextAIAnalysisClient;
@@ -118,20 +119,25 @@ public class ProcessingOrchestrator {
 
     /**
      * 이미지 직접 처리 플로우
-     * 스케줄러를 우회하여 ImageAIAnalysisClient로 직접 처리
+     * 이미지 분석은 AI 분석 후에 사용자 설정을 적용
      * 추후 스케줄러 완성시 해당 함수는 deprecated될것임
      */
     private ProcessingResult processImageDirectly(ProcessingRequest request) throws ProcessingScheduler.ProcessingException {
         try {
             long startTime = System.currentTimeMillis();
 
-            // ImageAIAnalysisClient를 통한 직접 분석
-            AnalysisResult analysisResult =
-                imageAIAnalysisClient.analyze(request);
+            // 1. AI 분석 먼저 수행
+            AnalysisResult analysisResult = imageAIAnalysisClient.analyze(request);
 
-            // PostProcessingUseCase를 통한 후처리
+            // 2. 사용자 설정 조회
+            UserSettings userSettings = preProcessingUseCase.getUserSettings(request.getSessionId());
+
+            // 3. 사용자 설정 적용
+            AnalysisResult filteredResult = postProcessingUseCase.applyUserSettings(analysisResult, userSettings);
+
+            // 4. 결과 변환
             long processingTime = System.currentTimeMillis() - startTime;
-            return postProcessingUseCase.convertToResponse(request, analysisResult, processingTime, false);
+            return postProcessingUseCase.convertToResponse(request, filteredResult, processingTime, false);
 
         } catch (Exception e) {
             log.error("직접 처리 플로우 중 오류 발생 - 요청 ID: {}", request.getRequestId(), e);
@@ -164,18 +170,20 @@ public class ProcessingOrchestrator {
     }
     /**
      * 텍스트 직접 처리 플로우
-     * 스케줄러를 우회하여 TextAIAnalysisClient로 직접 처리
+     * 텍스트 분석은 AI 분석 전에 사용자 설정을 가져와야 함
      * 추후 스케줄러 완성시 해당 함수는 deprecated될것임
      */
     private ProcessingResult processTextDirectly(ProcessingRequest request) throws ProcessingScheduler.ProcessingException {
         try {
             long startTime = System.currentTimeMillis();
 
-            // TextAIAnalysisClient를 통한 직접 분석
-            AnalysisResult analysisResult =
-                textAIAnalysisClient.analyze(request);
+            // 1. 사용자 설정 조회 (텍스트는 AI 분석 전에 필요)
+            UserSettings userSettings = preProcessingUseCase.getUserSettings(request.getSessionId());
 
-            // PostProcessingUseCase를 통한 후처리
+            // 2. 사용자 설정이 포함된 요청으로 AI 분석
+            AnalysisResult analysisResult = textAIAnalysisClient.analyze(request, userSettings);
+
+            // 3. 후처리 (결과 변환만)
             long processingTime = System.currentTimeMillis() - startTime;
             return postProcessingUseCase.convertToResponse(request, analysisResult, processingTime, false);
 

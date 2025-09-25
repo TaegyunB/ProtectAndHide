@@ -50,7 +50,7 @@ logging:
     sun.rmi: WARN
     com.sun.jmx: WARN
   pattern:
-    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    console: "%d{dd HH:mm:ss} - %msg%n"
 
 ---
 # =======================================================================================
@@ -96,6 +96,7 @@ ai:
 logging:
   level:
     root: DEBUG
+  pattern: "[%d{dd'일' HH:mm:ss}][%M]=> %m%n"
 
 ---
 # =======================================================================================
