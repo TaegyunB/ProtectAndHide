@@ -36,6 +36,35 @@ function relayToBG(topic: IpcEnvelope["topic"], data: unknown, tabId?: number) {
  */
 const reqTab = new Map<string, number>();
 
+// 파일 상단 적당한 위치
+const DEBUG_DECISIONS = true;
+
+function previewRanges(ranges: Array<{start:number; end:number; type?: string}>, max=3) {
+  if (!Array.isArray(ranges)) return "[]";
+  return ranges.slice(0, max).map(r => `[${r.start},${r.end})${r.type?"/"+r.type:""}`).join(", ") +
+         (ranges.length > max ? ` …(+${ranges.length-max})` : "");
+}
+
+function logAckSummary(ack: any, tag: string) {
+  if (!DEBUG_DECISIONS) return;
+  try {
+    const arr = Array.isArray(ack?.results) ? ack.results : [];
+    console.groupCollapsed(`[OFF] ${tag} results=${arr.length}`);
+    console.log("raw ack:", ack);
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      const ranges = Array.isArray(it.filteredIndexes) ? it.filteredIndexes : [];
+      console.log(
+        `#${i} elementId=${it.elementId} originalLength=${it.originalLength ?? "?"}`,
+        `ranges: ${previewRanges(ranges)}`
+      );
+    }
+    console.groupEnd();
+  } catch (e) {
+    console.warn("[OFF] logAckSummary error:", e);
+  }
+}
+
 /** 유틸 */
 const CHUNK_SIZE = 100;
 const INTER_CHUNK_DELAY_MS = 12000;   // 청크 간 간격
@@ -96,6 +125,7 @@ async function sendChunkedSequential(
 
     // 백엔드 스펙: 배열만 전송
     const ack = await emitWithAck("text-analysis", chunk, ACK_TIMEOUT_MS);
+    logAckSummary(ack, "ACK(decisions)");
 
     const tId = reqTab.get(subReqId);
     const resultCount = Array.isArray(ack?.results) ? ack.results.length : 0;
@@ -173,7 +203,8 @@ sio.on("decisions", (payload: (DecisionsIndexPayload & { reqId?: string }) | any
 
   console.log("[OFF] decisions ← server", { reqId: r, results: resultCount, tabId: tId });
   if (r) reqTab.delete(r); // 최종 처리로 간주하고 정리
-
+  
+  logAckSummary(payload, "PUSH(decisions)");
   relayToBG("OFFSCREEN:DECISIONS", payload, tId);
 });
 
