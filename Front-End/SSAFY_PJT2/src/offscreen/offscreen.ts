@@ -38,7 +38,7 @@ const reqTab = new Map<string, number>();
 
 /** 유틸 */
 const CHUNK_SIZE = 100;
-const INTER_CHUNK_DELAY_MS = 2000;   // 청크 간 간격
+const INTER_CHUNK_DELAY_MS = 12000;   // 청크 간 간격
 const ACK_TIMEOUT_MS = 12000;       // 서버 처리/응답 대기 한도
 
 function splitIntoChunks<T>(arr: T[], size: number): T[][] {
