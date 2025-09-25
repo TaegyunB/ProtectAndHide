@@ -28,9 +28,10 @@ export function extractCurrentTextNodes(): TextNodeInfo[] {
       if (
         node !== null &&
         node.parentElement &&
-        (node.parentElement.tagName === 'BUTTON' ||
-          node.parentElement.tagName === 'I' ||
-          node.parentElement.tagName === 'A') &&
+        node.parentElement.tagName !== 'SCRIPT' &&
+        node.parentElement.tagName !== 'STYLE' &&
+        node.parentElement.tagName !== 'BUTTON' &&
+        node.parentElement.tagName !== 'I' &&
         typeof node.textContent === 'string' &&
         node.textContent.trim() &&
         isNaN(Number(node.textContent)) &&
@@ -43,6 +44,7 @@ export function extractCurrentTextNodes(): TextNodeInfo[] {
   );
 
   let node;
+
   while ((node = walker.nextNode())) {
     collectedNodes.push(node as Text);
   }

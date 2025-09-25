@@ -119,9 +119,10 @@ export function removeBlur(elementId: string) {
 }
 
 // 전체 블러 해제
-export function removeAllBlur() {
+export function removeAllBlur(response: TextAnalysisResponse) {
   textNodeMap.forEach((_element, elementId) => {
-    removeBlur(elementId);
+    if (response.results.find((res) => res.elementId === elementId))
+      removeBlur(elementId);
   });
   console.log('[BLUR] 모든 블러 해제');
 }

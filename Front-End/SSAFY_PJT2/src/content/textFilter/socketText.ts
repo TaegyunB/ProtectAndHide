@@ -2,7 +2,12 @@
 
 import io from 'socket.io-client';
 import { SOCKET_IO_BASE, SOCKET_IO_PATH } from '../../types/api';
-import type { TextNodeInfo, TextFilterRequestInfo } from './type';
+import type {
+  TextNodeInfo,
+  TextFilterRequestInfo,
+  TextAnalysisResponse,
+} from './type';
+import { removeAllBlur } from './blurFilteredTexts';
 
 // 텍스트 필터링 전용 소켓 연결
 const textSocket = io(SOCKET_IO_BASE, {
@@ -81,10 +86,15 @@ export function sendTextNodesToServer(textNodes: TextNodeInfo[]) {
 
   console.log('[CONTENT] Sending text nodes to server:', reqData);
 
-  textSocket.emit('text-analysis', reqData, (response: unknown) => {
-    console.log('[CONTENT] Text analysis response:', response);
-    // TODO: 여기서 텍스트 필터링 결과 처리
-  });
+  textSocket.emit(
+    'text-analysis',
+    reqData,
+    (response: TextAnalysisResponse) => {
+      console.log('[CONTENT] Text analysis response:', response);
+
+      removeAllBlur(response);
+    },
+  );
 }
 
 // 사용자 설정 전송 함수를 외부에서도 사용할 수 있도록 export
