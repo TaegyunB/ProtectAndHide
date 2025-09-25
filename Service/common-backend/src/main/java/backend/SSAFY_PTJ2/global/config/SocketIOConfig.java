@@ -35,6 +35,10 @@ public class SocketIOConfig {
         config.setPingTimeout(60000);
         config.setPingInterval(25000);
 
+        // WebSocket 프레임 크기 제한 증가 (기본 64KB -> 1MB)
+        config.setMaxFramePayloadLength(1024 * 1024); // 1MB
+        config.setMaxHttpContentLength(1024 * 1024);   // HTTP 요청도 1MB로 증가
+
         return new SocketIOServer(config);
     }
 }

@@ -19,9 +19,10 @@ public interface PostProcessingUseCase {
      *
      * @param originalRequest 원본 요청
      * @param analysisResult AI 분석 결과
+     * @param actualProcessingTimeMs 실제 AI 분석 처리 시간 (ms)
      * @return 최종 처리 결과
      */
-    ProcessingResult executePostProcessing(ProcessingRequest originalRequest, AnalysisResult analysisResult);
+    ProcessingResult executePostProcessing(ProcessingRequest originalRequest, AnalysisResult analysisResult, long actualProcessingTimeMs);
 
     /**
      * 캐시 저장
