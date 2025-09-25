@@ -6,8 +6,8 @@ import { theme } from '../../styles/theme';
 import {
   getSettings,
   initSettings,
-  updateSettings, // ✅ 추가
-  type Settings, // ✅ 추가
+  updateSettings,
+  type Settings,
   type TextFilterSettings,
   type TextFilterCategory,
   ALL_TEXT_CATEGORIES,
@@ -24,7 +24,7 @@ const CATEGORY_LABELS: Record<TextFilterCategory, string> = {
   POLITICS: '정치',
   INSULT: '욕설·비난',
   SEXUAL: '성적 컨텐츠',
-  ADS: '광고·봇',
+  AD: '광고·봇',
   VIOLENCE: '폭력',
 };
 
@@ -48,7 +48,7 @@ const TextFiltering: React.FC = () => {
     TXT_DEFAULTS.categories,
   );
 
-  // ✅ 추가: 서버에 보낸 "완전한 Settings" 보관
+  // 서버에 보낸 "완전한 Settings" 보관
   const pendingSaveRef = useRef<Settings | null>(null);
 
   const { showSnackbar, addPendingChange, confirmChanges, getSnackbarMessage } =
@@ -79,7 +79,7 @@ const TextFiltering: React.FC = () => {
     })();
   }, []);
 
-  // ✅ 추가: 오프스크린 → 성공/실패 처리
+  // 추가: 오프스크린 → 성공/실패 처리
   useEffect(() => {
     const onMsg = async (msg: any) => {
       if (msg?.topic === 'OFFSCREEN:SETTINGS_ACK') {

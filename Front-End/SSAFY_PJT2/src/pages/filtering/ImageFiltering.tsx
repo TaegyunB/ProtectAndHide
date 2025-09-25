@@ -6,8 +6,8 @@ import { theme } from '../../styles/theme';
 import {
   getSettings,
   initSettings,
-  updateSettings, // ✅ 추가: ACK 시 영구 저장
-  type Settings, // ✅ 추가: 전체 Settings 타입
+  updateSettings, // 추가: ACK 시 영구 저장
+  type Settings, // 전체 Settings 타입
   type ImageFilterSettings,
   type ImageFilterCategory,
   ALL_IMAGE_CATEGORIES,
@@ -48,7 +48,7 @@ const ImageFiltering: React.FC = () => {
     IMG_DEFAULTS.categories,
   );
 
-  // ✅ 추가: 서버에 보낸 "완전한 Settings"를 보관 → ACK 시 저장
+  // 추가: 서버에 보낸 "완전한 Settings"를 보관 → ACK 시 저장
   const pendingSaveRef = useRef<Settings | null>(null);
 
   const { showSnackbar, addPendingChange, confirmChanges, getSnackbarMessage } =
@@ -79,7 +79,7 @@ const ImageFiltering: React.FC = () => {
     })();
   }, []);
 
-  // ✅ 추가: 오프스크린 → 서버 푸시 이벤트 수신 (성공/실패 처리)
+  // 추가: 오프스크린 → 서버 푸시 이벤트 수신 (성공/실패 처리)
   useEffect(() => {
     const onMsg = async (msg: any) => {
       if (msg?.topic === 'OFFSCREEN:SETTINGS_ACK') {

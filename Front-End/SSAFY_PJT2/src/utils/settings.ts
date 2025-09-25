@@ -1,35 +1,35 @@
 // src/utils/settings.ts
-import { storage } from "./chromeStore";
+import { storage } from './chromeStore';
 
 /** ===== 카테고리 타입 ===== */
 export type ImageFilterCategory =
-  | "CRIME"
-  | "ACCIDENT"
-  | "HORROR"
-  | "GORE"
-  | "SEXUAL";
+  | 'CRIME'
+  | 'ACCIDENT'
+  | 'HORROR'
+  | 'GORE'
+  | 'SEXUAL';
 
 export type TextFilterCategory =
-  | "POLITICS"
-  | "INSULT"
-  | "SEXUAL"
-  | "ADS"
-  | "VIOLENCE";
+  | 'POLITICS'
+  | 'INSULT'
+  | 'SEXUAL'
+  | 'AD'
+  | 'VIOLENCE';
 
 export const ALL_IMAGE_CATEGORIES: ImageFilterCategory[] = [
-  "CRIME",
-  "ACCIDENT",
-  "HORROR",
-  "GORE",
-  "SEXUAL",
+  'CRIME',
+  'ACCIDENT',
+  'HORROR',
+  'GORE',
+  'SEXUAL',
 ];
 
 export const ALL_TEXT_CATEGORIES: TextFilterCategory[] = [
-  "POLITICS",
-  "INSULT",
-  "SEXUAL",
-  "ADS",
-  "VIOLENCE",
+  'POLITICS',
+  'INSULT',
+  'SEXUAL',
+  'AD',
+  'VIOLENCE',
 ];
 
 /** ===== 하위 타입 ===== */
@@ -55,11 +55,11 @@ export interface Settings {
 }
 
 /** ===== 메타/문서 ===== */
-type Meta = { updatedAt: number; source?: "local" | "sync" | "app" };
+type Meta = { updatedAt: number; source?: 'local' | 'sync' | 'app' };
 type SettingsDoc = { settings: Settings; __meta: Meta };
 
-const KEY = "settingsDoc";
-const LOCAL_OVERRIDE_KEY = "settingsOverrideDoc";
+const KEY = 'settingsDoc';
+const LOCAL_OVERRIDE_KEY = 'settingsOverrideDoc';
 
 /** 기본값 */
 const IMG_DEFAULTS: ImageFilterSettings = {
@@ -75,7 +75,7 @@ const TXT_DEFAULTS: TextFilterSettings = {
 };
 
 const ROOT_DEFAULTS: Required<
-  Pick<Settings, "serviceEnabled" | "showIcon" | "filteringEnabled">
+  Pick<Settings, 'serviceEnabled' | 'showIcon' | 'filteringEnabled'>
 > = {
   serviceEnabled: true,
   showIcon: true,
@@ -92,12 +92,18 @@ function normalize(s: Settings): Settings {
     filterImage: {
       ...IMG_DEFAULTS,
       ...(s.filterImage || {}),
-      categories: s.filterImage?.enabled === false ? [] : (s.filterImage?.categories ?? IMG_DEFAULTS.categories),
+      categories:
+        s.filterImage?.enabled === false
+          ? []
+          : s.filterImage?.categories ?? IMG_DEFAULTS.categories,
     },
     filterText: {
       ...TXT_DEFAULTS,
       ...(s.filterText || {}),
-      categories: s.filterText?.enabled === false ? [] : (s.filterText?.categories ?? TXT_DEFAULTS.categories),
+      categories:
+        s.filterText?.enabled === false
+          ? []
+          : s.filterText?.categories ?? TXT_DEFAULTS.categories,
     },
   };
 }
@@ -105,12 +111,12 @@ function normalize(s: Settings): Settings {
 function withMeta(s: Settings, meta: Partial<Meta> = {}): SettingsDoc {
   return {
     settings: normalize(s),
-    __meta: { updatedAt: now(), source: "app", ...meta },
+    __meta: { updatedAt: now(), source: 'app', ...meta },
   };
 }
 
 function pickDoc(obj: any, key = KEY): SettingsDoc | null {
-  if (!obj || typeof obj !== "object") return null;
+  if (!obj || typeof obj !== 'object') return null;
   const doc = obj[key] as SettingsDoc | undefined;
   if (!doc || !doc.__meta || !doc.settings) return null;
   return doc;
@@ -118,8 +124,8 @@ function pickDoc(obj: any, key = KEY): SettingsDoc | null {
 
 async function writeBoth(doc: SettingsDoc) {
   await Promise.all([
-    storage.set("local", { [KEY]: doc }),
-    storage.set("sync", { [KEY]: doc }),
+    storage.set('local', { [KEY]: doc }),
+    storage.set('sync', { [KEY]: doc }),
   ]);
 }
 
@@ -133,9 +139,9 @@ function newer(a: SettingsDoc | null, b: SettingsDoc | null): SettingsDoc {
 /** 앱 시작 시 병합/정합 확보 */
 export async function initSettings(): Promise<Settings> {
   const [localRaw, syncRaw, overrideRaw] = await Promise.all([
-    storage.get<any>("local", KEY),
-    storage.get<any>("sync", KEY),
-    storage.get<any>("local", LOCAL_OVERRIDE_KEY),
+    storage.get<any>('local', KEY),
+    storage.get<any>('sync', KEY),
+    storage.get<any>('local', LOCAL_OVERRIDE_KEY),
   ]);
 
   const localDoc = pickDoc(localRaw);
@@ -145,11 +151,11 @@ export async function initSettings(): Promise<Settings> {
   const winner: SettingsDoc = overrideDoc ?? newer(localDoc, syncDoc);
   const candidate = winner ? winner.settings : normalize({});
 
-  const sealed = withMeta(candidate, { source: "app" });
+  const sealed = withMeta(candidate, { source: 'app' });
   await writeBoth(sealed);
 
   if (overrideDoc) {
-    await storage.remove("local", LOCAL_OVERRIDE_KEY);
+    await storage.remove('local', LOCAL_OVERRIDE_KEY);
   }
 
   return sealed.settings;
@@ -157,7 +163,7 @@ export async function initSettings(): Promise<Settings> {
 
 /** 현재 설정 읽기 */
 export async function getSettings(): Promise<Settings> {
-  const raw = await storage.get<any>("local", KEY);
+  const raw = await storage.get<any>('local', KEY);
   const doc = pickDoc(raw);
   if (doc) return normalize(doc.settings);
   return initSettings();
@@ -165,11 +171,11 @@ export async function getSettings(): Promise<Settings> {
 
 /** 전체 저장 + override 기록 */
 export async function setSettings(next: Settings): Promise<void> {
-  const doc = withMeta(next, { source: "local" });
+  const doc = withMeta(next, { source: 'local' });
   await Promise.all([
-    storage.set("local", { [KEY]: doc }),
-    storage.set("sync", { [KEY]: doc }),
-    storage.set("local", { [LOCAL_OVERRIDE_KEY]: doc }),
+    storage.set('local', { [KEY]: doc }),
+    storage.set('sync', { [KEY]: doc }),
+    storage.set('local', { [LOCAL_OVERRIDE_KEY]: doc }),
   ]);
 }
 
@@ -201,11 +207,11 @@ export async function updateSettings(
 /** 디버그 */
 export async function debugDumpSettings() {
   const [localAll, syncAll] = await Promise.all([
-    storage.get<any>("local", null),
-    storage.get<any>("sync", null),
+    storage.get<any>('local', null),
+    storage.get<any>('sync', null),
   ]);
-  console.group("[DEBUG] storage snapshot");
-  console.log("LOCAL(all):", localAll);
-  console.log("SYNC(all):", syncAll);
+  console.group('[DEBUG] storage snapshot');
+  console.log('LOCAL(all):', localAll);
+  console.log('SYNC(all):', syncAll);
   console.groupEnd();
 }
