@@ -4,7 +4,7 @@ pipeline {
     GITLAB_REPO  = 'https://lab.ssafy.com/s13-bigdata-dist-sub1/S13P21A207.git'
     BRANCH_NAME  = 'deploy-image'
     SERVICE_NAME = 'ai-image-service'
-    SERVICE_PORT = '8002'
+    SERVICE_PORT = '8001'
     CONTAINER_PORT = '8000'
     CREDENTIALS_ID = 'gitlab-token'
     DEPLOY_PATH  = '/home/ubuntu/services/image'
@@ -66,6 +66,12 @@ pipeline {
     }
 
     stage('Run container') {
+      when {
+        anyOf {
+          branch ${BRANCH_NAME}  // deploy-image 브랜치에 merge 시 자동 배포
+          expression { currentBuild.getBuildCauses('hudson.model.Cause$UserIdCause').size() > 0 }  // Jenkins에서 수동 빌드 시
+        }
+      }
       steps {
         echo "🚀 ${SERVICE_NAME} 컨테이너 배포 중..."
         dir("${DEPLOY_PATH}/app") {
