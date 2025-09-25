@@ -121,14 +121,15 @@ socketio:
 spring:
   data:
     redis:
-      host: redis
+      host: redis  # Docker 컨테이너 간 통신: 서비스명으로 접근
+      port: 6380   # Docker Compose에서 설정한 환경변수 REDIS_PORT=6380 사용
 
 # AI 컨테이너 설정 (컨테이너 간 네트워크 통신)
 ai:
   image:
-    base-url: "http://main-ai-image:8000"    # 이미지 AI 컨테이너명:내부포트
+    base-url: "http://fastapi-ai-image-service:8000"    # Docker Compose 서비스명:내부포트
   text:
-    base-url: "http://main-ai-text:8000"     # 텍스트 AI 컨테이너명:내부포트
+    base-url: "http://fastapi-ai-text-service:8000"     # Docker Compose 서비스명:내부포트
 
 filter:
   use-redis: true
