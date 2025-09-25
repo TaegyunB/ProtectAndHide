@@ -101,7 +101,7 @@ public class TextAIWebClient implements TextAIClient {
             return AnalysisResult.builder()
                     .success(false)
                     .analysisType("TEXT")
-                    .textResults(List.of())
+                    .textResults(List.of())  // 오류 시에는 빈 리스트 반환
                     .processingStats(AnalysisResult.ProcessingStats.builder()
                             .totalRequested(request.getTextElements() != null ? request.getTextElements().size() : 0)
                             .successfullyProcessed(0)
@@ -121,14 +121,13 @@ public class TextAIWebClient implements TextAIClient {
                             .map(element -> element.getTexts().get(0).getText().length())
                             .orElse(0);
 
-                    // FilteredText들을 TextRange로 변환
+                    // FilteredText들을 TextRange로 변환 (detectedLabels를 category에 직접 대응)
                     var hatefulRanges = filteredElement.getFilteredTexts().stream()
                             .map(filteredText -> {
-                                // detectedLabels에서 첫 번째를 카테고리로 사용
-                                String category = filteredText.getDetectedLabels().isEmpty() ?
-                                    "CLEAN" : filteredText.getDetectedLabels().get(0);
+                                // detectedLabels가 비어있으면 빈 리스트, 있으면 그대로 사용
+                                List<String> categories = filteredText.getDetectedLabels();
 
-                                // confidence에서 가장 높은 점수 찾기
+                                // confidence에서 최대값 계산 (여러 카테고리 중 가장 높은 신뢰도)
                                 double maxScore = filteredText.getConfidence().values().stream()
                                         .mapToDouble(Double::doubleValue)
                                         .max().orElse(0.0);
@@ -136,7 +135,7 @@ public class TextAIWebClient implements TextAIClient {
                                 return AnalysisResult.TextRange.builder()
                                         .startIndex(filteredText.getSIdx())
                                         .endIndex(filteredText.getEIdx())
-                                        .category(category)
+                                        .category(categories)  // detectedLabels를 그대로 대응
                                         .score(maxScore)
                                         .build();
                             })

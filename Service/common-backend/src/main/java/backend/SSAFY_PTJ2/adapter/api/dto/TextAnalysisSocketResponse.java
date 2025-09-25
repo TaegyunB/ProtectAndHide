@@ -84,7 +84,7 @@ public class TextAnalysisSocketResponse {
          * - SE: 성적
          * - VI: 폭력
          */
-        private String type;
+        private List<String> type;
 
         /**
          * AI 모델의 예측 신뢰도 (0.0-1.0)
