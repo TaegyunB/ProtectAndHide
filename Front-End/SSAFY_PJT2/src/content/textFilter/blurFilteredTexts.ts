@@ -2,22 +2,35 @@
 
 import type { TextAnalysisResponse, TextResult, FilteredIndex } from './type';
 import { textNodeMap } from './store';
+import '../../styles/global.css';
 
-// 블러 처리 메인 함수
+// 블러 처리 메인 함수 - 서버 응답 기반으로 부분 블러 처리
 export function processBlurResults(response: TextAnalysisResponse) {
   console.log('[BLUR] 블러 처리 시작, 결과 개수:', response.results.length);
 
-  response.results.forEach((result) => {
-    const element = textNodeMap.get(result.elementId);
-    if (!element) {
-      console.warn(`[BLUR] 요소를 찾을 수 없음: ${result.elementId}`);
-      return;
-    }
+  // 응답에 포함된 elementId들 수집 (필터링 대상)
+  const filteredElementIds = new Set(
+    response.results.map((result) => result.elementId),
+  );
 
-    applyBlurToElement(element, result);
+  // 전체 textNodeMap을 순회하면서 선택적 처리
+  textNodeMap.forEach((element, elementId) => {
+    if (filteredElementIds.has(elementId)) {
+      // 서버에서 필터링 대상으로 판정된 요소들
+      const result = response.results.find((r) => r.elementId === elementId)!;
+      applyBlurToElement(element, result);
+    } else {
+      // 서버에서 필터링 대상이 아닌 요소들 - blur-default 클래스 제거
+      element.classList.remove('blur-default');
+      console.log(`[BLUR] ${elementId}: blur-default 해제 (필터링 대상 아님)`);
+    }
   });
 
-  console.log('[BLUR] 블러 처리 완료');
+  console.log(
+    `[BLUR] 블러 처리 완료 - 필터링 대상: ${
+      filteredElementIds.size
+    }개, 블러 해제: ${textNodeMap.size - filteredElementIds.size}개`,
+  );
 }
 
 // 개별 요소에 블러 처리 적용
@@ -25,20 +38,23 @@ function applyBlurToElement(element: HTMLSpanElement, result: TextResult) {
   const originalText = element.textContent || '';
 
   if (result.filteredIndexes.length === 0) {
-    console.log(`[BLUR] ${result.elementId}: 필터링 대상 없음`);
+    console.log(
+      `[BLUR] ${result.elementId}: 필터링 인덱스 없음 - blur-default 유지`,
+    );
     return;
   }
 
-  // 모든 filteredIndex가 start == 0, end == 0인지 확인 -> 전체 블러 처리
+  // 모든 filteredIndex가 start === 0, end === 0인지 확인 (전체 블러)
   const isFullBlur = result.filteredIndexes.every(
     (index) => index.start === 0 && index.end === 0,
   );
 
   if (isFullBlur) {
-    // 전체 텍스트 블러 처리
-    applyFullBlur(element, result.elementId);
+    // 전체 블러 - blur-default 유지
+    console.log(`[BLUR] ${result.elementId}: 전체 블러 - blur-default 유지`);
   } else {
-    // 부분 블러 처리
+    // 부분 블러 처리 - blur-default 제거하고 부분 블러 적용
+    element.classList.remove('blur-default');
     applyPartialBlur(
       element,
       originalText,
@@ -48,13 +64,6 @@ function applyBlurToElement(element: HTMLSpanElement, result: TextResult) {
   }
 }
 
-// 전체 텍스트 블러 처리
-function applyFullBlur(element: HTMLSpanElement, elementId: string) {
-  element.style.filter = 'blur(4px)';
-  element.classList.add('cv-blur-full');
-  console.log(`[BLUR] ${elementId}: 전체 블러 적용`);
-}
-
 // 부분 블러 처리
 function applyPartialBlur(
   element: HTMLSpanElement,
@@ -62,14 +71,13 @@ function applyPartialBlur(
   filteredIndexes: FilteredIndex[],
   elementId: string,
 ) {
-  // start 기준 오름차순
-  // const sortedIndexes = [...filteredIndexes].sort((a, b) => a.start - b.start);
+  // start 기준으로 정렬
+  const sortedIndexes = [...filteredIndexes].sort((a, b) => a.start - b.start);
 
-  // HTML 문자열 생성
   let html = '';
   let lastEnd = 0;
 
-  filteredIndexes.forEach((index) => {
+  sortedIndexes.forEach((index) => {
     // 블러 처리 전 일반 텍스트
     if (lastEnd < index.start) {
       html += escapeHtml(originalText.slice(lastEnd, index.start));
@@ -77,9 +85,7 @@ function applyPartialBlur(
 
     // 블러 처리할 텍스트
     const blurText = originalText.slice(index.start, index.end + 1);
-    html += `<span class="cv-blur-partial" style="filter: blur(4px); background: rgba(0,0,0,0.1); border-radius: 2px;">${escapeHtml(
-      blurText,
-    )}</span>`;
+    html += `<span class="cv-blur-partial">${escapeHtml(blurText)}</span>`;
 
     lastEnd = index.end + 1;
   });
@@ -91,7 +97,7 @@ function applyPartialBlur(
 
   element.innerHTML = html;
   console.log(
-    `[BLUR] ${elementId}: 부분 블러 적용 (${filteredIndexes.length}개 구간)`,
+    `[BLUR] ${elementId}: 부분 블러 적용 (${sortedIndexes.length}개 구간)`,
   );
 }
 
@@ -102,27 +108,16 @@ function escapeHtml(text: string): string {
   return div.innerHTML;
 }
 
-// 블러 해제 함수
-export function removeBlur(elementId: string) {
-  const element = textNodeMap.get(elementId);
-  if (!element) return;
+// 전체 블러 해제 함수
+export function removeAllBlur() {
+  textNodeMap.forEach((element, elementId) => {
+    element.classList.remove('blur-default', 'cv-blur-partial');
+    element.style.filter = '';
 
-  element.style.filter = '';
-  element.classList.remove('cv-blur-full', 'cv-blur-partial');
-
-  // 부분 블러였다면 innerHTML을 원래 텍스트로 복원
-  if (element.innerHTML.includes('cv-blur-partial')) {
-    element.innerHTML = element.textContent || '';
-  }
-
-  console.log(`[BLUR] ${elementId}: 블러 해제`);
-}
-
-// 전체 블러 해제
-export function removeAllBlur(response: TextAnalysisResponse) {
-  textNodeMap.forEach((_element, elementId) => {
-    if (response.results.find((res) => res.elementId === elementId))
-      removeBlur(elementId);
+    console.log('[BLUR] ' + elementId + ': 블러 해제');
+    if (element.innerHTML.includes('cv-blur-partial')) {
+      element.innerHTML = element.textContent || '';
+    }
   });
   console.log('[BLUR] 모든 블러 해제');
 }

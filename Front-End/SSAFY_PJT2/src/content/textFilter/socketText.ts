@@ -7,7 +7,7 @@ import type {
   TextFilterRequestInfo,
   TextAnalysisResponse,
 } from './type';
-import { removeAllBlur } from './blurFilteredTexts';
+import { processBlurResults } from './blurFilteredTexts';
 
 // 텍스트 필터링 전용 소켓 연결
 const textSocket = io(SOCKET_IO_BASE, {
@@ -35,7 +35,7 @@ textSocket.on('disconnect', (reason: string) => {
 });
 
 // 사용자 설정 전송 함수
-function sendUserSettings() {
+export function sendUserSettings() {
   const userSettings = {
     type: 'settingsDoc',
     settings: {
@@ -92,10 +92,7 @@ export function sendTextNodesToServer(textNodes: TextNodeInfo[]) {
     (response: TextAnalysisResponse) => {
       console.log('[CONTENT] Text analysis response:', response);
 
-      removeAllBlur(response);
+      processBlurResults(response);
     },
   );
 }
-
-// 사용자 설정 전송 함수를 외부에서도 사용할 수 있도록 export
-export { sendUserSettings };

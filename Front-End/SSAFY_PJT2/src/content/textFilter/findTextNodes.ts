@@ -2,7 +2,7 @@
 
 import { textNodeMap } from './store';
 import type { TextNodeInfo } from './type';
-import { startContentObserver } from './contentObserver';
+// import { startContentObserver } from './contentObserver';
 
 import '../../styles/global.css';
 
@@ -13,7 +13,7 @@ const processedNodes = new WeakSet<Node>();
 
 export function blurAllTextAndExtract(): TextNodeInfo[] {
   const initialNodes = extractCurrentTextNodes();
-  startContentObserver();
+  // startContentObserver();
   return initialNodes;
 }
 

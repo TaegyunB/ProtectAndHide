@@ -37,4 +37,13 @@
   .blur-default:hover {
     filter: none;
   }
+
+  .cv-blur-partial {
+    filter: blur(3px);
+    transition: filter 0.2s ease;
+  }
+
+  .cv-blur-partial:hover {
+    filter: none;
+  }
 }

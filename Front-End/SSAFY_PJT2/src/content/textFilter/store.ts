@@ -1,3 +1,3 @@
 // src/content/textFilter/state.ts
 
-export const textNodeMap = new Map();
+export const textNodeMap: Map<string, HTMLSpanElement> = new Map();
