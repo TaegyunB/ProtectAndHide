@@ -15,7 +15,7 @@ pipeline {
 
                     sh '''
                         # 필수 디렉토리 생성
-                        mkdir -p ${MAIN_DEPLOY_PATH}/{models,logs/{fastapi,nginx},extension-downloads}
+                        mkdir -p ${MAIN_DEPLOY_PATH}/{models/{text,image},logs/{fastapi,nginx},extension-downloads}
                         chmod -R 755 ${MAIN_DEPLOY_PATH}
 
                         # Docker 버전 확인
@@ -85,7 +85,7 @@ pipeline {
                         sh '''
                             # === 강화된 디렉토리 생성 ===
                             echo "📁 필수 디렉토리 강제 생성 중..."
-                            mkdir -p ${MAIN_DEPLOY_PATH}/{models,logs/{fastapi,nginx},extension-downloads,data}
+                            mkdir -p ${MAIN_DEPLOY_PATH}/{models/{text,image},logs/{fastapi,nginx},extension-downloads,data}
                             chmod -R 755 ${MAIN_DEPLOY_PATH}
 
                             # 디렉토리 존재 확인
@@ -95,8 +95,8 @@ pipeline {
                             # models 디렉토리 강제 생성
                             if [ ! -d "${MAIN_DEPLOY_PATH}/models" ]; then
                                 echo "⚠️ models 디렉토리 없음 - 강제 생성"
-                                mkdir -p ${MAIN_DEPLOY_PATH}/models
-                                chmod 755 ${MAIN_DEPLOY_PATH}/models
+                                mkdir -p ${MAIN_DEPLOY_PATH}/models/{text,image}
+                                chmod -R 755 ${MAIN_DEPLOY_PATH}/models
                             fi
 
                             # === 파일 복사 (git 구조와 동일하게) ===
@@ -114,9 +114,15 @@ pipeline {
 
                             # === AI 모델 파일 복사 ===
                             echo "📥 AI 모델 파일 복사 중..."
+
+                            # 모델 서브디렉토리 생성
+                            mkdir -p models/text models/image
+                            chmod -R 755 models/
+
                             if [ -d "Service/ai-text-service/models" ]; then
                                 cp -r Service/ai-text-service/models/* models/text/ || true
                                 echo "✅ Text 모델 복사 완료"
+                                ls -la models/text/
                             else
                                 echo "⚠️ Text 모델 소스 디렉토리 없음"
                             fi
@@ -124,6 +130,7 @@ pipeline {
                             if [ -d "Service/ai-image-service/models" ]; then
                                 cp -r Service/ai-image-service/models/* models/image/ || true
                                 echo "✅ Image 모델 복사 완료"
+                                ls -la models/image/
                             else
                                 echo "⚠️ Image 모델 소스 디렉토리 없음"
                             fi
