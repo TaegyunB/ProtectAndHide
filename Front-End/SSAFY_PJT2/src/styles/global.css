@@ -35,6 +35,6 @@
 
   /* 호버 시 임시로 블러 해제 */
   .blur-default:hover {
-    filter: blur(1px);
+    filter: none;
   }
 }

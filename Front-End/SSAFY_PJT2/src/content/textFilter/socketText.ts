@@ -4,7 +4,7 @@ import io from 'socket.io-client';
 import { SOCKET_IO_BASE, SOCKET_IO_PATH } from '../../types/api';
 import type { TextNodeInfo, TextFilterRequestInfo } from './type';
 
-// x텍스트 필터링 전용 소켓 연결
+// 텍스트 필터링 전용 소켓 연결
 const textSocket = io(SOCKET_IO_BASE, {
   path: SOCKET_IO_PATH,
   transports: ['websocket'],
@@ -13,11 +13,25 @@ const textSocket = io(SOCKET_IO_BASE, {
   reconnectionDelay: 1000,
 });
 
+// 소켓 연결 이벤트
 textSocket.on('connect', () => {
   console.log('[CONTENT] Socket connected');
+  sendUserSettings();
+});
 
-  // TODO: 은비 거랑 합쳐야 함
-  textSocket.emit('user-settings', {
+// 소켓 에러 이벤트
+textSocket.on('connect_error', (err: unknown) => {
+  console.error('[CONTENT] Socket connection error:', err);
+});
+
+// 소켓 해제 이벤트
+textSocket.on('disconnect', (reason: string) => {
+  console.warn('[CONTENT] Socket disconnected:', reason);
+});
+
+// 사용자 설정 전송 함수
+function sendUserSettings() {
+  const userSettings = {
     type: 'settingsDoc',
     settings: {
       serviceEnabled: true,
@@ -37,13 +51,16 @@ textSocket.on('connect', () => {
     __meta: {
       updatedAt: new Date().toISOString(),
     },
+  };
+
+  console.log('[CONTENT] Sending user settings:', userSettings);
+
+  textSocket.emit('user-settings', userSettings, (response: unknown) => {
+    console.log('[CONTENT] User settings response:', response);
   });
-});
+}
 
-textSocket.on('connect_error', (err: unknown) => {
-  console.error('[CONTENT] Socket connection error:', err);
-});
-
+// 텍스트 노드를 서버로 전송하는 함수
 export function sendTextNodesToServer(textNodes: TextNodeInfo[]) {
   const reqData: TextFilterRequestInfo[] = [];
 
@@ -62,7 +79,13 @@ export function sendTextNodesToServer(textNodes: TextNodeInfo[]) {
     });
   });
 
-  console.log('Sending text nodes to server:', reqData);
+  console.log('[CONTENT] Sending text nodes to server:', reqData);
 
-  textSocket.emit('text-analysis', reqData);
+  textSocket.emit('text-analysis', reqData, (response: unknown) => {
+    console.log('[CONTENT] Text analysis response:', response);
+    // TODO: 여기서 텍스트 필터링 결과 처리
+  });
 }
+
+// 사용자 설정 전송 함수를 외부에서도 사용할 수 있도록 export
+export { sendUserSettings };

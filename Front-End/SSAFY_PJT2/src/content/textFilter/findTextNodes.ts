@@ -2,12 +2,25 @@
 
 import { textNodeMap } from './store';
 import type { TextNodeInfo } from './type';
+import { startContentObserver } from './contentObserver';
+
+import '../../styles/global.css';
+
+// 전역 카운터 -> id 할당 위함
+let nodeCounter = 0;
+// 지연 로딩되는 노드만 처리하기 위해 이미 처리된 노드를 추적
+const processedNodes = new WeakSet<Node>();
 
 export function blurAllTextAndExtract(): TextNodeInfo[] {
+  const initialNodes = extractCurrentTextNodes();
+  startContentObserver();
+  return initialNodes;
+}
+
+export function extractCurrentTextNodes(): TextNodeInfo[] {
   const textNodes: TextNodeInfo[] = [];
   const collectedNodes: Text[] = [];
 
-  // 모든 텍스트 노드 수집
   const walker = document.createTreeWalker(
     document.body,
     NodeFilter.SHOW_TEXT,
@@ -20,7 +33,8 @@ export function blurAllTextAndExtract(): TextNodeInfo[] {
           node.parentElement.tagName === 'A') &&
         typeof node.textContent === 'string' &&
         node.textContent.trim() &&
-        isNaN(Number(node.textContent))
+        isNaN(Number(node.textContent)) &&
+        !processedNodes.has(node) // 이미 처리된 노드는 제외
       ) {
         return NodeFilter.FILTER_ACCEPT;
       }
@@ -28,20 +42,18 @@ export function blurAllTextAndExtract(): TextNodeInfo[] {
     },
   );
 
-  // treeWalker 참조 유지를 위해 한 번에 변경
   let node;
   while ((node = walker.nextNode())) {
     collectedNodes.push(node as Text);
   }
 
-  // 역순으로 처리 (DOM 구조 변경 시 인덱스 영향 최소화)
+  console.log('[TEXT FILTER] Collected text nodes:', collectedNodes);
+
+  // 역순으로 처리해서 DOM 인덱스 문제 방지
   for (let i = collectedNodes.length - 1; i >= 0; i--) {
     const textNode = collectedNodes[i];
-    const id = `text_${i}`;
+    const id = `text_${++nodeCounter}`;
 
-    console.log('created id: ', id);
-
-    // 텍스트를 span으로 래핑해서 블러 적용
     const span = document.createElement('span');
     span.className = 'blur-default';
     span.textContent = textNode.textContent;
@@ -49,11 +61,13 @@ export function blurAllTextAndExtract(): TextNodeInfo[] {
 
     if (!textNode.parentNode) continue;
 
-    // 기존 텍스트 노드를 span으로 교체
-    textNode.parentNode.replaceChild(span, textNode);
+    processedNodes.add(textNode);
 
-    // Map에 span 저장 (나중에 블러 해제용)
+    textNode.parentNode.replaceChild(span, textNode);
     textNodeMap.set(id, span);
+
+    // 중복 처리 방지
+    processedNodes.add(span);
 
     textNodes.push({
       id: id,
@@ -61,8 +75,21 @@ export function blurAllTextAndExtract(): TextNodeInfo[] {
     });
   }
 
-  // 결과 배열 오름차순으로
+  // 결과 배열을 오름차순으로 정렬
   textNodes.reverse();
-
   return textNodes;
+}
+
+// 디버깅용 함수들
+export function getCurrentNodeCounter(): number {
+  return nodeCounter;
+}
+
+export function getProcessedNodeCount(): number {
+  return textNodeMap.size;
+}
+
+// 리셋 함수 (개발/테스트용)
+export function resetNodeCounter(): void {
+  nodeCounter = 0;
 }

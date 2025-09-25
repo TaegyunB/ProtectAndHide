@@ -70,3 +70,28 @@ export type ImageFilterSettings = FilterSettings<ImageFilterCategory>;
 interface SettingsMeta {
   updatedAt: string; // ISO 날짜 문자열
 }
+
+// --------------------
+// 응답
+// --------------------
+
+export interface FilteredIndex {
+  start: number;
+  end: number;
+  type: string;
+  confidence: number;
+}
+
+export interface TextResult {
+  elementId: string;
+  filteredIndexes: FilteredIndex[];
+  originalLength: number;
+  processedAt: string;
+  processingTime: number;
+}
+
+export interface TextAnalysisResponse {
+  processingTime: number;
+  processedAt: string;
+  results: TextResult[];
+}
