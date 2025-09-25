@@ -1,11 +1,11 @@
 package backend.SSAFY_PTJ2.adapter.api.filters;
 
 import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterSettings;
-import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.domain.common.service.SessionFilterService;
 import backend.SSAFY_PTJ2.domain.textfilter.dto.TextFilterSettings;
 import backend.SSAFY_PTJ2.infrastructure.ai.ImageAIWebClient;
 import backend.SSAFY_PTJ2.infrastructure.ai.TextAIWebClient;
-import lombok.RequiredArgsConstructor;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

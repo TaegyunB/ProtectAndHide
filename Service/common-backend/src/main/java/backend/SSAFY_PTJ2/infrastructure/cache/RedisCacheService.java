@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 4. 캐시 통계 수집 기능 구현
  * 5. 에러 처리 및 fallback 로직 구현
  */
+@Deprecated // 이 로직은 ``
 @Slf4j
 @Service
 @RequiredArgsConstructor

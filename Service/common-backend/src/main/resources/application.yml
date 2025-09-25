@@ -28,9 +28,6 @@ spring:
   application:
     name: common-backend
   data:
-    redis:
-      host: ${REDIS_HOST:redis}
-      port: ${REDIS_PORT:6380}
       timeout: 3000ms
       lettuce:
         pool:

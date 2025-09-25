@@ -1,4 +1,4 @@
-package backend.SSAFY_PTJ2.domain.imagefilter.service;
+package backend.SSAFY_PTJ2.domain.common.service;
 
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterSettings;

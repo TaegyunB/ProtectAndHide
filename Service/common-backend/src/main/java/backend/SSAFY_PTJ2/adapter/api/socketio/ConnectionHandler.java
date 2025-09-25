@@ -1,12 +1,10 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
-import backend.SSAFY_PTJ2.domain.common.dto.MessageDto;
-import com.corundumstudio.socketio.SocketIOClient;
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.ConnectListener;
 import com.corundumstudio.socketio.listener.DataListener;
 import com.corundumstudio.socketio.listener.DisconnectListener;
-import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.domain.common.service.SessionFilterService;
 
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;

@@ -2,31 +2,25 @@ package backend.SSAFY_PTJ2.adapter.api.socketio;
 
 import backend.SSAFY_PTJ2.adapter.api.dto.ErrorSocketDto;
 import backend.SSAFY_PTJ2.adapter.api.dto.SettingsSavedDto;
-import backend.SSAFY_PTJ2.adapter.api.dto.SettingsUpdateDto;
 import backend.SSAFY_PTJ2.adapter.api.dto.SettingsUpdatedDto;
 import backend.SSAFY_PTJ2.application.ProcessingOrchestrator;
 import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
-import backend.SSAFY_PTJ2.domain.imagefilter.service.SessionFilterService;
+import backend.SSAFY_PTJ2.domain.common.service.SessionFilterService;
 import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
-import backend.SSAFY_PTJ2.global.response.exception.GeneralException;
-import backend.SSAFY_PTJ2.global.response.status.ErrorStatus;
+
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.DataListener;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import backend.SSAFY_PTJ2.global.response.status.SocketErrorStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-import org.springframework.cglib.core.Local;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
