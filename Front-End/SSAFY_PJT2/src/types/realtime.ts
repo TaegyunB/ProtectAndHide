@@ -20,17 +20,27 @@ export type AnalyzeTextItem = {
 // 서버로 보내는 실제 페이로드 = "아이템 배열" 자체 
 export type AnalyzeTextBatch = AnalyzeTextItem[];
 
-export type DecisionSentence = {
-  elementId: string;
-  selector: string;
-  sentence: string;             // 블러 처리할 "문장" 원문
-  reason?: string;              // ex) "matched: 병원"
+// --- 새 인덱스 기반 타입 ---
+export type FilteredIndex = {
+  start: number;        // inclusive
+  end: number;          // exclusive
+  type: string;         // 예: "VI", "IN"
+  confidence?: number;
 };
 
-export type DecisionsPayload = {
-  url: string;
-  reqId: ReqId;
-  targets: DecisionSentence[];  // 문장 단위 타깃들
+export type TextAnalysisResult = {
+  elementId: string;
+  filteredIndexes: FilteredIndex[];
+  originalLength: number;
+  processedAt: string;      // ISO8601
+  processingTime: number;   // ms
+};
+
+export type DecisionsIndexPayload = {
+  processingTime: number;   // 배치 총 처리 시간(ms)
+  processedAt: string;      // ISO8601
+  results: TextAnalysisResult[];
+  reqId?: ReqId;            // offscreen에서 탭 라우팅하려면 유지 (선택)
 };
 
 export type IpcEnvelope<Topic extends IpcTopic = IpcTopic, T = unknown> = {

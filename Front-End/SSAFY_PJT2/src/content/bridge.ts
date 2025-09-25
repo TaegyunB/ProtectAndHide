@@ -5,10 +5,12 @@
 // - 서버 푸시 구독(onOffscreenPayload)
 // - 간단 헬퍼(sendObsBatch / sendPing / request)
 
-import { connectBridge } from "./ipc/emits";
+import { connectBridge, setBridgePort } from "./ipc/emits";
 import { registerContentListeners } from "./ipc/listeners";
 
 export function initBridge() {
   const port = connectBridge();
+  setBridgePort(port);
   registerContentListeners(port);
+  return port;
 }

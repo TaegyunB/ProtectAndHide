@@ -2,29 +2,7 @@
  * 서버 응답(인덱스 기반)을 DOM에 적용하는 모듈
  * 전제: __cvIndexMaps(elementId) → [{ node: Text; off: number }] (길이 = content.length)
  */
-
-type FilteredIndex = {
-  start: number;     // inclusive
-  end: number;       // exclusive
-  type: string;      // 예: "VI", "IN" 등
-  confidence?: number;
-};
-
-type ElementDecision = {
-  elementId: string;
-  filteredIndexes: FilteredIndex[];
-  originalLength: number;
-  processedAt: string;
-  processingTime: number;
-};
-
-export type DecisionsIndexPayload = {
-  processingTime: number; // 전체 배치 처리 시간
-  processedAt: string;
-  results: ElementDecision[];
-  reqId?: string;
-};
-
+import type { DecisionsIndexPayload } from "../../types/realtime";
 import { ensureBlurStyles } from "./blurStyles";
 
 /** 안전한 범위 보정 */
@@ -77,7 +55,7 @@ function wrapOnTextNode(tn: Text, startOff: number, endOff: number) {
 
   // [0..s) [s..e) [e..]
   const mid = s > 0 ? tn.splitText(s) : tn;
-  const tail = mid.splitText(e - s);
+  mid.splitText(e - s);
 
   // mid가 타깃 구간
   const span = tn.ownerDocument!.createElement("span");

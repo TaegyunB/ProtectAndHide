@@ -96,6 +96,11 @@ chrome.runtime.onConnect.addListener((p) => {
     if (!ports.offscreen) ensureOffscreen();
 
     p.onMessage.addListener((msg) => {
+      if (!ports.offscreen){
+        console.warn("[BG] no offscreen port yet, dropping:", msg.topic);
+        return;
+      }
+      console.log("[BG] content → offscreen", msg.topic, { tabId: p.sender?.tab?.id });
       // content → offscreen
       ports.offscreen?.postMessage({ ...msg, tabId: (p.sender?.tab?.id ?? -1) });
     });
