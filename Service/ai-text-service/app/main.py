@@ -50,7 +50,8 @@ async def _warmup_in_thread(batch_size: int = 8, max_len: int = 512):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # 1) 모델 로드
-    ml_service.load_model()
+    from app.utils.config import MODEL_PATH
+    ml_service.load_model(MODEL_PATH)
     log.info("[startup] model load done (device=%s)", ml_service.get_device_info()["device"])
 
     # 2) 모델 더미 추론 워밍업(실제 요청과 동일한 토크나이즈 옵션)
