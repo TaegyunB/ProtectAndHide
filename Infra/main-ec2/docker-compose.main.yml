@@ -18,7 +18,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
-      - /home/ubuntu/app/models/image:/app/models
+      - /home/ubuntu/app/models:/app/models
       - /home/ubuntu/app/logs/ai-image:/app/logs
     depends_on:
       - redis
@@ -43,7 +43,7 @@ services:
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
-      - /home/ubuntu/app/models/text:/app/models
+      - /home/ubuntu/app/models:/app/models
       - /home/ubuntu/app/logs/ai-text:/app/logs
     depends_on:
       - redis

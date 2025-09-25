@@ -12,10 +12,10 @@ from pathlib import Path
 # 프로젝트 루트(= app/ 의 상위 디렉터리)
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# 모델/클래스맵/임계값 파일 경로 (기본값은 ./models 폴더)
-MODEL_PATH    = Path(os.getenv("MODEL_PATH", BASE_DIR / "models" / "student_ft_best.keras"))
-CLASSMAP_PATH = Path(os.getenv("CLASSMAP_PATH", BASE_DIR / "models" / "class_mapping.json"))
-THRESH_PATH   = Path(os.getenv("THRESH_PATH",   BASE_DIR / "models" / "thresholds.json"))
+# 모델/클래스맵/임계값 파일 경로 (기본값은 ./models/image 폴더)
+MODEL_PATH    = Path(os.getenv("MODEL_PATH", BASE_DIR / "models" / "image" / "student_ft_best.keras"))
+CLASSMAP_PATH = Path(os.getenv("CLASSMAP_PATH", BASE_DIR / "models" / "image" / "class_mapping.json"))
+THRESH_PATH   = Path(os.getenv("THRESH_PATH",   BASE_DIR / "models" / "image" / "thresholds.json"))
 
 # 추론 하이퍼파라미터
 IMG_SIZE = int(os.getenv("IMG_SIZE", "192"))

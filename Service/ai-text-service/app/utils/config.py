@@ -3,7 +3,7 @@
 import os
 
 # 모델 설정
-MODEL_PATH = "models/final_multilabel_model"
+MODEL_PATH = "models/text/final_multilabel_model"
 DEVICE = 'cpu'
 TORCH_THREADS = 4
 
