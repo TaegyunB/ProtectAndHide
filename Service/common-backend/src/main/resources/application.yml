@@ -120,7 +120,7 @@ spring:
   data:
     redis:
       host: redis  # Docker 컨테이너 간 통신: 서비스명으로 접근
-      port: 6380   # Docker Compose에서 설정한 환경변수 REDIS_PORT=6380 사용
+      port: 6379
 
 # AI 컨테이너 설정 (컨테이너 간 네트워크 통신)
 ai:
