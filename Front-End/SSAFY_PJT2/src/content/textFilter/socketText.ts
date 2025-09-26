@@ -8,6 +8,7 @@ import type {
   TextAnalysisResponse,
 } from './type';
 import { processBlurResults } from './blurFilteredTexts';
+import { BatchSize } from './store';
 
 // 텍스트 필터링 전용 소켓 연결
 const textSocket = io(SOCKET_IO_BASE, {
@@ -70,32 +71,36 @@ export function sendUserSettings() {
 
 // 텍스트 노드를 서버로 전송하는 함수
 export function sendTextNodesToServer(textNodes: TextNodeInfo[]) {
-  const reqData: TextFilterRequestInfo[] = [];
+  // 100개씩 나누어서 처리
+  for (let i = 0; i < textNodes.length; i += BatchSize) {
+    const batch = textNodes.slice(i, i + BatchSize);
+    const reqData: TextFilterRequestInfo[] = [];
 
-  textNodes.forEach((node) => {
-    const pageUrl = window.location.href;
-    const meta = {
-      elementId: '',
-      tagName: 'span' as const,
-    };
+    batch.forEach((node) => {
+      const pageUrl = window.location.href;
+      const meta = {
+        elementId: '',
+        tagName: 'span' as const,
+      };
 
-    reqData.push({
-      elementId: node.id,
-      content: node.content,
-      pageUrl: pageUrl,
-      elementMetadata: meta,
+      reqData.push({
+        elementId: node.id,
+        content: node.content,
+        pageUrl: pageUrl,
+        elementMetadata: meta,
+      });
     });
-  });
 
-  console.log('[CONTENT] Sending text nodes to server:', reqData);
+    console.log('[CONTENT] Sending text nodes to server:', reqData);
 
-  textSocket.emit(
-    'text-analysis',
-    reqData,
-    (response: TextAnalysisResponse) => {
-      console.log('[CONTENT] Text analysis response:', response);
+    textSocket.emit(
+      'text-analysis',
+      reqData,
+      (response: TextAnalysisResponse) => {
+        console.log('[CONTENT] Text analysis response:', response);
 
-      processBlurResults(response);
-    },
-  );
+        processBlurResults(response);
+      },
+    );
+  }
 }

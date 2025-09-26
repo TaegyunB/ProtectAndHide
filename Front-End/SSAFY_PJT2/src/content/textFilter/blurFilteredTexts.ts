@@ -3,28 +3,45 @@
 import type { TextAnalysisResponse, TextResult, FilteredIndex } from './type';
 import { textNodeMap } from './store';
 import '../../styles/global.css';
+import { BatchSize } from './store';
 
 // 블러 처리 메인 함수 - 서버 응답 기반으로 부분 블러 처리
 export function processBlurResults(response: TextAnalysisResponse) {
   console.log('[BLUR] 블러 처리 시작, 결과 개수:', response.results.length);
+
+  if (response.results.length === 0) return;
 
   // 응답에 포함된 elementId들 수집 (필터링 대상)
   const filteredElementIds = new Set(
     response.results.map((result) => result.elementId),
   );
 
-  // 전체 textNodeMap을 순회하면서 선택적 처리
-  textNodeMap.forEach((element, elementId) => {
+  // ID를 숫자로 변환해서 범위 계산
+  const ids = response.results.map(result => parseInt(result.elementId));
+  const minId = Math.min(...ids);
+  const maxId = Math.max(...ids);
+
+  // 배치 시작점 계산 (100개 단위로 내림)
+  const batchStart = Math.floor((minId - 1) / BatchSize) * BatchSize + 1;
+
+
+  console.log(`[BLUR] 배치 범위 처리: ${batchStart} ~ ${maxId}`);
+
+  // 현재 배치 범위만 for문으로 처리
+  for (let i = batchStart; i <= maxId; i++) {
+    const elementId = String(i);
+    const element = textNodeMap.get(elementId);
+    
+    if (!element) continue;
+
     if (filteredElementIds.has(elementId)) {
-      // 서버에서 필터링 대상으로 판정된 요소들
       const result = response.results.find((r) => r.elementId === elementId)!;
       applyBlurToElement(element, result);
     } else {
-      // 서버에서 필터링 대상이 아닌 요소들 - blur-default 클래스 제거
       element.classList.remove('blur-default');
-      console.log(`[BLUR] ${elementId}: blur-default 해제 (필터링 대상 아님)`);
+      //console.log(`[BLUR] ${elementId}: blur-default 해제`);
     }
-  });
+  };
 
   console.log(
     `[BLUR] 블러 처리 완료 - 필터링 대상: ${
@@ -51,7 +68,7 @@ function applyBlurToElement(element: HTMLSpanElement, result: TextResult) {
 
   if (isFullBlur) {
     // 전체 블러 - blur-default 유지
-    console.log(`[BLUR] ${result.elementId}: 전체 블러 - blur-default 유지`);
+    //console.log(`[BLUR] ${result.elementId}: 전체 블러 - blur-default 유지`);
   } else {
     // 부분 블러 처리 - blur-default 제거하고 부분 블러 적용
     element.classList.remove('blur-default');

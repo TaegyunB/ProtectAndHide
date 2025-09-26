@@ -59,7 +59,7 @@ export function extractTextNodesFrom(rootElement: HTMLElement): TextNodeInfo[] {
     const textNode = collectedNodes[i];
     if (!textNode.parentNode || processedNodes.has(textNode)) continue;
 
-    const id = `text_${++nodeCounter}`;
+    const id = `${++nodeCounter}`;
     const span = document.createElement('span');
     span.className = 'blur-default';
     span.textContent = textNode.textContent;
