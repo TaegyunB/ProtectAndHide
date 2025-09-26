@@ -2,40 +2,46 @@
 
 import { textNodeMap } from './store';
 import type { TextNodeInfo } from './type';
-// import { startContentObserver } from './contentObserver';
-
 import '../../styles/global.css';
 
-// 전역 카운터 -> id 할당 위함
 let nodeCounter = 0;
-// 지연 로딩되는 노드만 처리하기 위해 이미 처리된 노드를 추적
 const processedNodes = new WeakSet<Node>();
 
+/**
+ * 페이지의 모든 초기 텍스트를 찾아 처리합니다.
+ * @returns 초기 텍스트 노드 정보 배열
+ */
 export function blurAllTextAndExtract(): TextNodeInfo[] {
-  const initialNodes = extractCurrentTextNodes();
-  // startContentObserver();
-  return initialNodes;
+  // body 전체를 대상으로 하는 초기 실행
+  return extractTextNodesFrom(document.body);
 }
 
-export function extractCurrentTextNodes(): TextNodeInfo[] {
+/**
+ * 특정 DOM 요소 하위의 모든 텍스트 노드를 찾아 span으로 감싸고 정보를 반환합니다.
+ * @param rootElement 탐색을 시작할 최상위 요소
+ * @returns 새로 찾아낸 텍스트 노드 정보 배열
+ */
+export function extractTextNodesFrom(rootElement: HTMLElement): TextNodeInfo[] {
   const textNodes: TextNodeInfo[] = [];
   const collectedNodes: Text[] = [];
 
+  if (!rootElement || typeof rootElement.querySelectorAll !== 'function') {
+    return [];
+  }
+
   const walker = document.createTreeWalker(
-    document.body,
+    rootElement,
     NodeFilter.SHOW_TEXT,
     (node) => {
       if (
-        node !== null &&
         node.parentElement &&
-        node.parentElement.tagName !== 'SCRIPT' &&
-        node.parentElement.tagName !== 'STYLE' &&
-        node.parentElement.tagName !== 'BUTTON' &&
-        node.parentElement.tagName !== 'I' &&
-        typeof node.textContent === 'string' &&
-        node.textContent.trim() &&
+        !node.parentElement.classList.contains('blur-default') &&
+        !['SCRIPT', 'STYLE', 'BUTTON', 'I'].includes(
+          node.parentElement.tagName,
+        ) &&
+        node.textContent?.trim() &&
         isNaN(Number(node.textContent)) &&
-        !processedNodes.has(node) // 이미 처리된 노드는 제외
+        !processedNodes.has(node)
       ) {
         return NodeFilter.FILTER_ACCEPT;
       }
@@ -44,31 +50,24 @@ export function extractCurrentTextNodes(): TextNodeInfo[] {
   );
 
   let node;
-
   while ((node = walker.nextNode())) {
     collectedNodes.push(node as Text);
   }
 
-  console.log('[TEXT FILTER] Collected text nodes:', collectedNodes);
-
-  // 역순으로 처리해서 DOM 인덱스 문제 방지
+  // 역순으로 처리하여 DOM 구조 변경으로 인한 문제를 방지
   for (let i = collectedNodes.length - 1; i >= 0; i--) {
     const textNode = collectedNodes[i];
-    const id = `text_${++nodeCounter}`;
+    if (!textNode.parentNode || processedNodes.has(textNode)) continue;
 
+    const id = `text_${++nodeCounter}`;
     const span = document.createElement('span');
     span.className = 'blur-default';
     span.textContent = textNode.textContent;
     span.dataset.textNodeId = id;
 
-    if (!textNode.parentNode) continue;
-
     processedNodes.add(textNode);
-
     textNode.parentNode.replaceChild(span, textNode);
     textNodeMap.set(id, span);
-
-    // 중복 처리 방지
     processedNodes.add(span);
 
     textNodes.push({
@@ -77,12 +76,11 @@ export function extractCurrentTextNodes(): TextNodeInfo[] {
     });
   }
 
-  // 결과 배열을 오름차순으로 정렬
-  textNodes.reverse();
+  textNodes.reverse(); // 순서 복원
   return textNodes;
 }
 
-// 디버깅용 함수들
+// 디버깅 및 테스트용 함수
 export function getCurrentNodeCounter(): number {
   return nodeCounter;
 }
@@ -91,7 +89,6 @@ export function getProcessedNodeCount(): number {
   return textNodeMap.size;
 }
 
-// 리셋 함수 (개발/테스트용)
 export function resetNodeCounter(): void {
   nodeCounter = 0;
 }
