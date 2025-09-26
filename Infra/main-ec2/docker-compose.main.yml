@@ -117,6 +117,9 @@ services:
       - extension-downloads:/var/www/html/downloads
       - ./extension-web:/var/www/html/extension
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro  # nginx.conf 마운트
+      # SSL 인증서 볼륨
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot
     depends_on:
       - fastapi-ai-image-service
       - fastapi-ai-text-service
