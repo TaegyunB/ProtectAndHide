@@ -22,10 +22,9 @@ export interface TextNodeMetadata {
   tagName: 'span';
 }
 
-/**
- * 사용자 설정 정보 서버에 전달
- *
- */
+// --------------------
+// 요청
+// --------------------
 export interface UserSettingsRequest {
   type: 'settingsDoc';
   settings: UserSettings & {
