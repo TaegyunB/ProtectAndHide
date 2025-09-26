@@ -1,5 +1,7 @@
 // src/types/interfaces/api.ts
 
+// DEV = true : npm run dev 실행 시
+// DEV = false : npm run build 실행 시
 export const API_BASE_URL: string =
   import.meta.env?.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
   (import.meta.env.DEV ? 'http://127.0.0.1:8000' : 'https://j13a207.p.ssafy.io');
