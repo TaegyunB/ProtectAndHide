@@ -8,6 +8,7 @@ import backend.SSAFY_PTJ2.domain.common.dto.UserSettingsDto;
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import backend.SSAFY_PTJ2.domain.common.service.SessionFilterService;
 import backend.SSAFY_PTJ2.domain.textfilter.TextLabels;
+import backend.SSAFY_PTJ2.infrastructure.cache.RedisUserSettingsService;
 
 import com.corundumstudio.socketio.SocketIOServer;
 import com.corundumstudio.socketio.listener.DataListener;
@@ -41,6 +42,7 @@ public class SettingsHandler {
     private final SessionFilterService sessionFilterService;
     private final ObjectMapper objectMapper;
     private final ProcessingOrchestrator processingOrchestrator;
+    private final RedisUserSettingsService redisUserSettingsService;
 
     @PostConstruct
     public void registerEventListeners() {
@@ -181,6 +183,10 @@ public class SettingsHandler {
 
             sessionFilterService.saveTextFilterSettings(sessionId, textFilters, originalViewEnabled);
         }
+
+        // Redis 통합 설정 저장
+        redisUserSettingsService.saveUserSettingsFromDto(sessionId, dto);
+
         log.info("사용자 설정 저장 완료: {}", sessionId);
     }
 

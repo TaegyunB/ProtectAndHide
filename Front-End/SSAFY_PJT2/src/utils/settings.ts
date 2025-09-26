@@ -115,11 +115,16 @@ function withMeta(s: Settings, meta: Partial<Meta> = {}): SettingsDoc {
   };
 }
 
-function pickDoc(obj: any, key = KEY): SettingsDoc | null {
+/** get() 결과에서 안전하게 문서를 뽑아오는 유틸 */
+function pickDoc(obj: unknown, key = KEY): SettingsDoc | null {
   if (!obj || typeof obj !== 'object') return null;
-  const doc = obj[key] as SettingsDoc | undefined;
-  if (!doc || !doc.__meta || !doc.settings) return null;
-  return doc;
+  const rec = obj as Record<string, unknown>;
+  const raw = rec[key];
+  if (!raw || typeof raw !== 'object') return null;
+
+  const maybe = raw as Partial<SettingsDoc>;
+  if (!maybe.settings || !maybe.__meta) return null;
+  return maybe as SettingsDoc;
 }
 
 async function writeBoth(doc: SettingsDoc) {
@@ -139,14 +144,14 @@ function newer(a: SettingsDoc | null, b: SettingsDoc | null): SettingsDoc {
 /** 앱 시작 시 병합/정합 확보 */
 export async function initSettings(): Promise<Settings> {
   const [localRaw, syncRaw, overrideRaw] = await Promise.all([
-    storage.get<any>('local', KEY),
-    storage.get<any>('sync', KEY),
-    storage.get<any>('local', LOCAL_OVERRIDE_KEY),
+    storage.get<Record<string, unknown> | null>('local', KEY),
+    storage.get<Record<string, unknown> | null>('sync', KEY),
+    storage.get<Record<string, unknown> | null>('local', LOCAL_OVERRIDE_KEY),
   ]);
 
-  const localDoc = pickDoc(localRaw);
-  const syncDoc = pickDoc(syncRaw);
-  const overrideDoc = pickDoc(overrideRaw, LOCAL_OVERRIDE_KEY);
+  const localDoc = pickDoc(localRaw ?? undefined);
+  const syncDoc = pickDoc(syncRaw ?? undefined);
+  const overrideDoc = pickDoc(overrideRaw ?? undefined, LOCAL_OVERRIDE_KEY);
 
   const winner: SettingsDoc = overrideDoc ?? newer(localDoc, syncDoc);
   const candidate = winner ? winner.settings : normalize({});
@@ -163,8 +168,8 @@ export async function initSettings(): Promise<Settings> {
 
 /** 현재 설정 읽기 */
 export async function getSettings(): Promise<Settings> {
-  const raw = await storage.get<any>('local', KEY);
-  const doc = pickDoc(raw);
+  const raw = await storage.get<Record<string, unknown> | null>('local', KEY);
+  const doc = pickDoc(raw ?? undefined);
   if (doc) return normalize(doc.settings);
   return initSettings();
 }
@@ -207,11 +212,11 @@ export async function updateSettings(
 /** 디버그 */
 export async function debugDumpSettings() {
   const [localAll, syncAll] = await Promise.all([
-    storage.get<any>('local', null),
-    storage.get<any>('sync', null),
+    storage.get<Record<string, unknown> | null>('local', null),
+    storage.get<Record<string, unknown> | null>('sync', null),
   ]);
   console.group('[DEBUG] storage snapshot');
-  console.log('LOCAL(all):', localAll);
-  console.log('SYNC(all):', syncAll);
+  console.log('LOCAL(all):', localAll ?? {});
+  console.log('SYNC(all):', syncAll ?? {});
   console.groupEnd();
 }

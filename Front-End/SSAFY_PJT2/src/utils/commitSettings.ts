@@ -1,6 +1,5 @@
 // src/utils/commitSettings.ts
 import {
-  // 필요 시 getSettings를 계속 쓰고 있다면 남겨두세요. 안 쓰면 제거해도 됩니다.
   type Settings,
   type ImageFilterSettings,
   type TextFilterSettings,
@@ -61,6 +60,9 @@ function toOutgoingDoc(s: Settings): OutgoingSettingsDoc {
   };
 }
 
+/** ACK 타입 정의 */
+export type CommitAck = { ok: boolean } & Record<string, unknown>;
+
 /**
  * 설정 커밋: 오프스크린에 릴레이 → 소켓으로 "settings-update" 전송
  * 주의: 서버는 emit ACK 콜백이 아니라 별도 이벤트("setting-updated"/"settings-updated")로 응답함
@@ -68,12 +70,12 @@ function toOutgoingDoc(s: Settings): OutgoingSettingsDoc {
 export async function commitSettingsUpdate(settings: Settings) {
   const payload = toOutgoingDoc(settings);
 
-  return new Promise<{ ok: boolean; [key: string]: any }>((resolve) => {
+  return new Promise<CommitAck>((resolve) => {
     chrome.runtime.sendMessage(
       {
         topic: 'OFFSCREEN:SOCKET_EMIT',
-        event: 'settings-update', // ← 서버 이벤트명 (자바 서버에 맞춤)
-        data: payload, // ← 최종 JSON: { type, settings{…}, __meta.updatedAt }
+        event: 'settings-update', // 서버 이벤트명
+        data: payload, // 최종 JSON
         timeoutMs: 7000,
       },
       (ack) => {

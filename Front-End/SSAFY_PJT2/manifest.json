@@ -27,9 +27,12 @@
 
   "host_permissions": [
     "http://localhost:8000/*",
-    "http://localhost:8000/*",
     "http://127.0.0.1:9092/*",
-    "http://localhost:9092/*"
+    "http://localhost:9092/*",
+    "http://j13a207.p.ssafy.io/*",
+    "https://j13a207.p.ssafy.io/*",
+    "ws://j13a207.p.ssafy.io/*",
+    "wss://j13a207.p.ssafy.io/*"
   ],
 
   "content_scripts": [
@@ -52,6 +55,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http://127.0.0.1:9092 ws://127.0.0.1:9092 http://localhost:9092 ws://localhost:9092;"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http://127.0.0.1:9092 ws://127.0.0.1:9092 http://localhost:9092 ws://localhost:9092 http://j13a207.p.ssafy.io:9092 ws://j13a207.p.ssafy.io:9092 https://j13a207.p.ssafy.io wss://j13a207.p.ssafy.io https://j13a207.p.ssafy.io:9092 wss://j13a207.p.ssafy.io:9092;"
   }
 }
