@@ -29,7 +29,7 @@
 
   /* 기본 블러 처리 */
   .blur-default {
-    filter: blur(3px);
+    filter: blur(10px);
     transition: filter 0.2s ease;
   }
 
@@ -39,7 +39,7 @@
   }
 
   .cv-blur-partial {
-    filter: blur(3px);
+    filter: blur(10px);
     transition: filter 0.2s ease;
   }
 
