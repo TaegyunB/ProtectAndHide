@@ -76,7 +76,7 @@ public class AnalysisResult {
     public static class TextRange {
         private final int startIndex;  // 시작 인덱스
         private final int endIndex;    // 종료 인덱스
-        private final String category; // 혐오 카테고리
+        private final List<String> category; // 혐오 카테고리
         private final double score;    // 해당 범위의 신뢰도
     }
 
