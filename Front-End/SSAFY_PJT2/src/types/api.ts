@@ -2,11 +2,11 @@
 
 export const API_BASE_URL: string =
   import.meta.env?.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
-  'https://j13a207.p.ssafy.io';
+  (import.meta.env.DEV ? 'http://127.0.0.1:8000' : 'https://j13a207.p.ssafy.io');
 
 export const SOCKET_IO_BASE: string =
   import.meta.env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, '') ||
-  'https://j13a207.p.ssafy.io';
+  (import.meta.env.DEV ? 'http://127.0.0.1:9092' : 'https://j13a207.p.ssafy.io');
 
 export const SOCKET_IO_PATH: string =
   import.meta.env?.VITE_SOCKET_IO_PATH || '/socket.io';
@@ -40,11 +40,12 @@ export interface UseApiReturn<T> {
   error: string | null; // 에러 메시지 (에러 표시용)
 }
 
-// 배포 서버 우선, 로컬 fallback URLs
-export const PROD_WS_URL = 'wss://j13a207.p.ssafy.io/ws';
-export const LOCAL_WS_URL = 'ws://127.0.0.1:9092/ws';
+// WebSocket URL (환경별 자동 선택)
+export const wsUrl = import.meta.env.DEV
+  ? 'ws://127.0.0.1:9092/ws'
+  : 'wss://j13a207.p.ssafy.io/ws';
 
-// Socket.IO URL (배포 서버 우선)
+// Socket.IO URL (환경별 자동 선택)
 export const socketIOUrl = SOCKET_IO_BASE;
 
 // 로컬 fallback URLs
