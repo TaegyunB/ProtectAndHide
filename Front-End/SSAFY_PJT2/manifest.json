@@ -41,7 +41,7 @@
     {
       "matches": ["<all_urls>"],
       "js": ["src/content/contentScript.ts"],
-      "run_at": "document_idle",
+      "run_at": "document_start",
       "all_frames": false
     }
   ],
@@ -50,13 +50,13 @@
     {
       "resources": [
         "src/assets/icons/logo.png",
-        "src/offscreen/offscreen.html",
-        "src/offscreen/offscreen.*"
+        "offscreen.html",
+        "offscreen.*"
       ],
       "matches": ["<all_urls>"]
     }
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http://127.0.0.1:9092 ws://127.0.0.1:9092 http://localhost:9092 ws://localhost:9092 http://j13a207.p.ssafy.io ws://j13a207.p.ssafy.io https://j13a207.p.ssafy.io wss://j13a207.p.ssafy.io;"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' https: http: ws: wss: data: blob: http://127.0.0.1:9092 ws://127.0.0.1:9092 http://localhost:9092 ws://localhost:9092 http://j13a207.p.ssafy.io ws://j13a207.p.ssafy.io https://j13a207.p.ssafy.io wss://j13a207.p.ssafy.io;"
   }
 }

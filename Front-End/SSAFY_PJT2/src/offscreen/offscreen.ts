@@ -24,6 +24,52 @@ window.sioPing = (note = 'manual') => sio.emit('ping', { note, t: Date.now() });
 // ---- Offscreen 시작 ----
 console.log('[OFF] loaded');
 
+
+// ==== primaryCategory 트래커 ====
+type DecisionItem = { elementId: string; shouldBlur: boolean; primaryCategory?: string };
+
+const categoryStats = new Map<string, number>();
+
+function trackCategories(items: DecisionItem[] | undefined | null) {
+  if (!Array.isArray(items)) return;
+  for (const it of items) {
+    const c = (it as any)?.primaryCategory;
+    if (!c) continue;
+    categoryStats.set(c, (categoryStats.get(c) ?? 0) + 1);
+  }
+}
+
+// 콘솔/스크립트에서 부르기 쉽게 window에 헬퍼 노출
+(Object.assign(window as any, {
+  cvListCategories: () => {
+    const list = [...categoryStats.entries()]
+      .sort((a,b) => b[1]-a[1])
+      .map(([name, count]) => ({ name, count }));
+    console.table(list);
+    return list;
+  },
+  cvClearCategories: () => { categoryStats.clear(); console.log('[OFF] categoryStats cleared'); },
+})) as any;
+
+// 서버 ACK → ImageDecisionPayload 형태로 정규화
+function normalizeImageAck(
+  ack: any,
+  reqId?: string
+): { results: Array<{ elementId: string; shouldBlur: boolean; confidence?: number; primaryCategory?: string }>; reqId?: string } {
+  if (!ack) return { results: [], reqId };
+  // 1) { results: [...] } 형태
+  if (Array.isArray(ack.results)) {
+    return { results: ack.results as any, reqId: (ack as any).reqId ?? reqId };
+  }
+  // 2) 배열 자체로 오는 형태
+  if (Array.isArray(ack)) {
+    return { results: ack as any, reqId };
+  }
+  // 3) 알 수 없으면 빈 결과
+  return { results: [], reqId };
+}
+
+
 // BG(Service Worker) 포트 연결
 const bgPort = chrome.runtime.connect({ name: 'cv-offscreen' });
 console.log('[OFF] connected to BG port');
@@ -283,13 +329,6 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
           ids: metas.slice(0, 5).map((x: any) => x.elementId),
         });
 
-        // BG에도 상황 전달(선택)
-        // relayToBG(
-        //   'OFFSCREEN_DEBUG_EMIT',
-        //   { reqId, count: buffers.length, approxBytes },
-        //   msg.tabId,
-        // );
-
         // 4) 청크로 서버에 전송 (프레임 초과 방지)
         const CHUNK = 12; // 필요시 조절
         const totalChunks = Math.max(1, Math.ceil(buffers.length / CHUNK));
@@ -313,7 +352,7 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
           const payload = metasChunk.map((meta, idx) => ({
             ...meta, // elementId, mimeType 등 기존 메타데이터
             imageData: buffersChunk[idx], // 매칭되는 ArrayBuffer
-            // url: tail.url, // reqId, url, ts, chunk 추가
+            reqId: tail.reqId, // reqId, url, ts, chunk 추가
           }));
 
           try {
@@ -345,7 +384,34 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
 
           console.log('final', payload);
 
-          sio.emit('image-analysis', payload);
+        
+
+        sio.emit('image-analysis', payload, (ack: any) => {
+            try {
+              // 같은 reqId를 쏜 탭으로 정확히 돌려보내기
+              const tabId = pickTabIdFromReqId(p.reqId);
+
+              // 서버 ACK을 콘텐츠가 먹을 수 있는 ImageDecisionPayload로 변환
+              const decisions = normalizeImageAck(ack, p.reqId);
+
+              trackCategories(decisions.results)
+
+              console.log('응답', ack)
+
+              // console.log('[OFF] server-ack for image-analysis', {
+              //   reqId: decisions.reqId,
+              //   count: decisions.results?.length ?? 0,
+              //   preview: (decisions.results || []).slice(0, 5).map(r => r.elementId),
+              // });
+
+              // ✅ BG → CONTENT 즉시 전파 → applyImageDecisions()가
+              //    로딩 오버레이 제거 + 블러/해제까지 모두 처리!
+              relayToBG(IPC_TOPICS.IMAGE_RESULTS, decisions, tabId);
+            } catch (e) {
+              console.warn('[OFF] image-analysis ack handling failed:', e);
+            }
+          });
+
         }
       })();
 
@@ -544,7 +610,7 @@ sio.on(
 );
 
 sio.on(
-  'image-analysis:result',
+  'image-analysis',
   (data: ImageDecisionPayload & { reqId?: string }) => {
     const tabId = pickTabIdFromReqId(data?.reqId); // ← 추가
     console.log('[OFF] ← image-analysis:result', {
@@ -557,6 +623,13 @@ sio.on(
     relayToBG(IPC_TOPICS.IMAGE_RESULTS, data, tabId); // ← tabId 전달!
   },
 );
+
+// sio.once('image-analysis', (d:any) => {
+//   console.log('[OFF] DIRECT on(image-analysis) <-', d);
+// });
+// sio.once('image-analysis:result', (d:any) => {
+//   console.log('[OFF] DIRECT on(image-analysis:result) <-', d);
+// });
 
 // ---- 유틸 ----
 export function ping() {

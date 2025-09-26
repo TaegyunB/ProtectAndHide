@@ -10,15 +10,18 @@ export default defineConfig({
   base: '',
   build: {
     rollupOptions: {
+      // ✅ TS 엔트리를 직접 지정해서 JS 산출물을 고정 이름으로 만든다
       input: {
-        // 기존 index.html 외에 offscreen.html도 엔트리로 빌드
-        offscreen: resolve(__dirname, 'src/offscreen/offscreen.html'),
+        offscreen: resolve(__dirname, 'src/offscreen/offscreen.ts'),
       },
       output: {
-        entryFileNames: '[name].js',
-        assetFileNames: 'assets/[name][extname]',
+         entryFileNames: (chunkInfo) => {
+          if (chunkInfo.name === 'offscreen') return 'offscreen.js';
+          return 'assets/[name].js';
+        },
         chunkFileNames: 'assets/[name].js',
-      }
+        assetFileNames: 'assets/[name][extname]',
+      },
     },
   },
   server: {

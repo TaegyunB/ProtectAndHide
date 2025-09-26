@@ -3,11 +3,6 @@
 let isIconEnabled = true;
 let isSyncEnabled = true;
 
-import { IPC_TOPICS } from './content/ipc/events';
-
-//테스트용, 종료시 false로 바꾸기
-const DEV_MOCK = false;
- 
 
 // === Debug helpers (추가) ===
 const previewIds = (arr?: any[], key = 'elementId', n = 10) =>
@@ -83,7 +78,7 @@ chrome.runtime.onMessage.addListener((msg) => {
 });
 
 // ---------- Offscreen 보장 ----------
-const OFF_URL = chrome.runtime.getURL('offscreen/offscreen.html');
+const OFF_URL = chrome.runtime.getURL('offscreen.html');
 
 async function hasOffscreenDoc(): Promise<boolean> {
   try {
@@ -133,61 +128,7 @@ chrome.runtime.onConnect.addListener((p) => {
       console.log('bgcheck', msg?.topic, msg?.data);
       console.log('[BG] from CONTENT:', msg?.topic, 'tab:', p.sender?.tab?.id);
 
-      // MOCK 가로채기: content → BG 시점 (3초 지연 후 전체 결과 반환)
-      if (DEV_MOCK && msg?.topic === IPC_TOPICS.IMAGE_BATCH) {
-        const batch = msg.data as import('./types/realtime').ImageBatchPayload;
-        const images = batch?.images ?? [];
-        const tabId = p.sender?.tab?.id as number | undefined;
-
-        if (!images.length) return; // 보낼 게 없으면 패스
-
-        // 어떤 이미지를 가릴지 선택: 21번째가 있으면 그거, 없으면 첫 번째
-        const blurIndex = images.length > 20 ? 20 : 0;
-
-        const MOCK_DELAY_MS = 3000; // ⏱️ “분석중입니다” 보여줄 시간
-
-        setTimeout(() => {
-          // 전체 이미지에 대한 결과를 만들어서 보내야 로딩 오버레이가 다 사라짐!
-          const results = images.map((it, idx) => ({
-            elementId: it.elementId,
-            shouldBlur: idx === blurIndex, // 선택한 것만 true
-            confidence: idx === blurIndex ? 0.92 : 0.01,
-            ...(idx === blurIndex ? { primaryCategory: 'HO' as const } : {}),
-            // ↑ 타입이 배열이라면: ...(idx===blurIndex ? { primaryCategory: ["HORROR"] as const } : {})
-          }));
-
-          const mock: import('./types/realtime').ImageDecisionPayload = {
-            processingTime: MOCK_DELAY_MS,
-            processedAt: new Date().toISOString(),
-            results,
-          };
-
-          const envelope: import('./types/realtime').IpcEnvelope<
-            typeof IPC_TOPICS.IMAGE_RESULTS,
-            typeof mock
-          > = {
-            topic: IPC_TOPICS.IMAGE_RESULTS,
-            data: mock,
-            tabId,
-          };
-
-          if (tabId && ports.content.has(tabId)) {
-            ports.content.get(tabId)!.postMessage(envelope);
-          } else {
-            ports.content.forEach((cp) => cp.postMessage(envelope));
-          }
-
-          console.log('[BG][MOCK]', {
-            delayedMs: MOCK_DELAY_MS,
-            blurred: results.find((r) => r.shouldBlur)?.elementId,
-            total: results.length,
-          });
-        }, MOCK_DELAY_MS);
-
-        return; // 🚫 오프스크린/실서버로 포워딩하지 않음
-      }
-      //// mock
-
+      
 
       const wrapped = { ...msg, tabId: p.sender?.tab?.id ?? -1 };
       if (ports.offscreen) {
