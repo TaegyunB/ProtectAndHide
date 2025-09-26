@@ -58,11 +58,14 @@ public class ImageFilterHandler {
                 requestId, client.getSessionId(), imageDataArray.length);
 
             try {
-                // 1. 배열을 리스트로 변환 후 ImageProcessingRequest로 변환
+                // 1. 배열을 리스트로 변환
                 List<ImageAnalysisSocketRequest> imageDataList = Arrays.asList(imageDataArray);
 
+                // 1-2. ImageDataList의 이미지 바이트버퍼 트림과정 진행
+                correctImageButeBuffer(imageDataList);
+
                 // 🔍 디버깅용: 이미지 파일 저장
-                //saveImageFilesForDebugging(imageDataList);
+                // saveImageFilesForDebugging(imageDataList);
 
                 ImageProcessingRequest batchRequest = convertToImageProcessingRequest(
                     imageDataList, client.getSessionId().toString(), requestId);
@@ -91,6 +94,36 @@ public class ImageFilterHandler {
         socketIOServer.addEventListener("image-analysis", ImageAnalysisSocketRequest[].class, onImageAnalysis);
     }
 
+    private void correctImageButeBuffer(List<ImageAnalysisSocketRequest> imageDataList) {
+        for(ImageAnalysisSocketRequest imageData: imageDataList){
+            imageData.setImageData(maybeTrimLeading04(imageData.getImageData()));
+        }
+    }
+    private static boolean hasImageMagic(byte[] b) {
+        if (b == null || b.length < 4) return false;
+        // JPEG
+        if ((b[0]&0xFF)==0xFF && (b[1]&0xFF)==0xD8 && (b[2]&0xFF)==0xFF) return true;
+        // PNG
+        if (b.length>=8 && (b[0]&0xFF)==0x89 && b[1]==0x50 && b[2]==0x4E && b[3]==0x47 && b[4]==0x0D && b[5]==0x0A && b[6]==0x1A && b[7]==0x0A) return true;
+        // GIF
+        if (b.length>=6 && b[0]=='G' && b[1]=='I' && b[2]=='F') return true;
+        // WEBP: RIFF....WEBP
+        if (b.length>=12 && b[0]=='R' && b[1]=='I' && b[2]=='F' && b[3]=='F' && b[8]=='W' && b[9]=='E' && b[10]=='B' && b[11]=='P') return true;
+        // BMP
+        if (b.length>=2 && b[0]==0x42 && b[1]==0x4D) return true;
+        // TIFF
+        if (b.length>=4 && ((b[0]==0x49 && b[1]==0x49 && b[2]==0x2A && b[3]==0x00) || (b[0]==0x4D && b[1]==0x4D && b[2]==0x00 && b[3]==0x2A))) return true;
+        return false;
+    }
+
+    private static byte[] maybeTrimLeading04(byte[] in) {
+        if (in != null && in.length > 20 && in[0] == 0x04) {
+            // 선두 0x04가 있을 때, 잘라낸 뒤 매직이 맞으면 트림
+            byte[] cut = Arrays.copyOfRange(in, 1, in.length);
+            if (hasImageMagic(cut)) return cut;
+        }
+        return in;
+    }
     /**
      * Socket.IO 요청 DTO를 ImageProcessingRequest로 변환
      * 메타데이터와 바이너리 데이터가 하나의 DTO에 포함된 형태
