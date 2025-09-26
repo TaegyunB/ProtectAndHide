@@ -46,4 +46,25 @@
   .cv-blur-partial:hover {
     filter: none;
   }
+
+  /* 블러 색상 */
+  .color-violence {
+    background-color: #ff524266;
+  }
+
+  .color-sexual {
+    background-color: #ff56d566;
+  }
+
+  .color-politics {
+    background-color: #a561d566;
+  }
+
+  .color-insult {
+    background-color: #39ad7d66;
+  }
+
+  .color-ad {
+    background-color: #f5d97d66;
+  }
 }
