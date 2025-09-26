@@ -27,15 +27,6 @@
     margin: 0;
   }
 
-  .cv-blur-partial.color-violence:hover,
-  .cv-blur-partial.color-sexual:hover,
-  .cv-blur-partial.color-politics:hover,
-  .cv-blur-partial.color-insult:hover,
-  .cv-blur-partial.color-ad:hover {
-    background-color: transparent;
-    transition: background-color 0.2s ease;
-  }
-
   /* 기본 블러 처리 */
   .blur-default {
     filter: blur(10px);
@@ -58,22 +49,22 @@
 
   /* 블러 색상 */
   .color-violence {
-    background-color: #ff524266;
+    background-color: #ff524244;
   }
 
   .color-sexual {
-    background-color: #ff56d566;
+    background-color: #ff56d544;
   }
 
   .color-politics {
-    background-color: #a561d566;
+    background-color: #a561d544;
   }
 
   .color-insult {
-    background-color: #39ad7d66;
+    background-color: #39ad7d44;
   }
 
   .color-ad {
-    background-color: #f5d97d66;
+    background-color: #f5d97d44;
   }
 }
