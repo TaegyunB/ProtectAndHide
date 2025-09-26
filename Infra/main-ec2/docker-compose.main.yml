@@ -89,7 +89,7 @@ services:
     container_name: main-backend
     ports:
       - "127.0.0.1:8080:8080"
-      - "127.0.0.1:9092:9092"
+      - "0.0.0.0:9092:9092"
     environment:
       - FASTAPI_IMAGE_URL=http://fastapi-ai-image-service:8000  # 컨테이너명이랑 일치
       - FASTAPI_TEXT_URL=http://fastapi-ai-text-service:8000  # 컨테이너명이랑 일치
