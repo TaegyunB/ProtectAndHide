@@ -27,6 +27,15 @@
     margin: 0;
   }
 
+  .cv-blur-partial.color-violence:hover,
+  .cv-blur-partial.color-sexual:hover,
+  .cv-blur-partial.color-politics:hover,
+  .cv-blur-partial.color-insult:hover,
+  .cv-blur-partial.color-ad:hover {
+    background-color: transparent;
+    transition: background-color 0.2s ease;
+  }
+
   /* 기본 블러 처리 */
   .blur-default {
     filter: blur(10px);

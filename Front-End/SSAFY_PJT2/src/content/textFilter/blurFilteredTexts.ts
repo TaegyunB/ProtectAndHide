@@ -17,13 +17,12 @@ export function processBlurResults(response: TextAnalysisResponse) {
   );
 
   // ID를 숫자로 변환해서 범위 계산
-  const ids = response.results.map(result => parseInt(result.elementId));
+  const ids = response.results.map((result) => parseInt(result.elementId));
   const minId = Math.min(...ids);
   const maxId = Math.max(...ids);
 
   // 배치 시작점 계산 (100개 단위로 내림)
   const batchStart = Math.floor((minId - 1) / BatchSize) * BatchSize + 1;
-
 
   console.log(`[BLUR] 배치 범위 처리: ${batchStart} ~ ${maxId}`);
 
@@ -31,7 +30,7 @@ export function processBlurResults(response: TextAnalysisResponse) {
   for (let i = batchStart; i <= maxId; i++) {
     const elementId = String(i);
     const element = textNodeMap.get(elementId);
-    
+
     if (!element) continue;
 
     if (filteredElementIds.has(elementId)) {
@@ -41,7 +40,7 @@ export function processBlurResults(response: TextAnalysisResponse) {
       element.classList.remove('blur-default');
       //console.log(`[BLUR] ${elementId}: blur-default 해제`);
     }
-  };
+  }
 
   console.log(
     `[BLUR] 블러 처리 완료 - 필터링 대상: ${
@@ -100,9 +99,24 @@ function applyPartialBlur(
       html += escapeHtml(originalText.slice(lastEnd, index.start));
     }
 
+    let colorClass;
+    if (index.type[0] === 'PO') {
+      colorClass = 'color-politics';
+    } else if (index.type[0] === 'AD') {
+      colorClass = 'color-ad';
+    } else if (index.type[0] === 'IN') {
+      colorClass = 'color-insult';
+    } else if (index.type[0] === 'VI') {
+      colorClass = 'color-violence';
+    } else if (index.type[0] === 'SE') {
+      colorClass = 'color-sexual';
+    }
+
     // 블러 처리할 텍스트
     const blurText = originalText.slice(index.start, index.end + 1);
-    html += `<span class="cv-blur-partial">${escapeHtml(blurText)}</span>`;
+    html += `<span class="cv-blur-partial ${colorClass}">${escapeHtml(
+      blurText,
+    )}</span>`;
 
     lastEnd = index.end + 1;
   });

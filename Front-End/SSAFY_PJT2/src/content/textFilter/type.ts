@@ -77,7 +77,7 @@ interface SettingsMeta {
 export interface FilteredIndex {
   start: number;
   end: number;
-  type: string;
+  type: string[];
   confidence: number;
 }
 
