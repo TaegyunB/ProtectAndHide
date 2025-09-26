@@ -5,7 +5,7 @@ import type {
   AxiosError,
   InternalAxiosRequestConfig,
 } from 'axios';
-import { API_BASE_URL } from '../types/api';
+import { API_BASE_URL, LOCAL_API_BASE_URL } from '../types/api';
 import type {
   ApiResponse,
   TokenResponse,
@@ -42,6 +42,18 @@ apiController.interceptors.response.use(
     return response;
   },
   async (error: AxiosError): Promise<AxiosResponse | never> => {
+    // 네트워크 에러 또는 서버 연결 실패 시 로컬 서버로 fallback
+    if (!error.response && error.config && error.config.baseURL === API_BASE_URL) {
+      try {
+        const localConfig = { ...error.config, baseURL: LOCAL_API_BASE_URL };
+        console.warn('배포 서버 연결 실패, 로컬 서버로 재시도:', LOCAL_API_BASE_URL);
+        return await axios(localConfig);
+      } catch (localError) {
+        console.error('로컬 서버도 연결 실패');
+        return Promise.reject(error);
+      }
+    }
+
     // 에러 응답이 존재하는지 확인
     if (!error.response) {
       return Promise.reject(error);
