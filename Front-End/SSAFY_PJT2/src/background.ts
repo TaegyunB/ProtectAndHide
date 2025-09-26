@@ -249,11 +249,13 @@
 // //   }
 // // });
 
+// src/background.ts
+
 let isIconEnabled = true;
 let isSyncEnabled = true;
 
 type PortMap = {
-  content: Map<number, chrome.runtime.Port>; // tabId -> port
+  content: Map<number, chrome.runtime.Port>;
   offscreen: chrome.runtime.Port | null;
 };
 const ports: PortMap = { content: new Map(), offscreen: null };
@@ -313,9 +315,45 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "OPEN_OPTIONS") chrome.runtime.openOptionsPage();
+
+  // ===== OPTIONS → BG: 설정 커밋 요청 =====
+  if (msg?.topic === "OFFSCREEN:SETTINGS_COMMIT") {
+    const { reqId, event, timeoutMs = 7000 } = msg;
+
+    if (!ports.offscreen) {
+      console.warn("[BG][SETTINGS] offscreen not ready");
+      sendResponse({ ok: false, error: "Offscreen not ready" });
+      return; // sync
+    }
+
+    // pending 등록
+    const id = String(reqId);
+    const timer = setTimeout(() => {
+      const ent = pending.get(id);
+      if (!ent) return;
+      pending.delete(id);
+      console.warn("[BG][SETTINGS] timeout", id);
+      ent.resolve({ ok: false, error: "Timeout" });
+    }, timeoutMs);
+
+    pending.set(id, {
+      resolve: (resp) => {
+        clearTimeout(timer);
+        sendResponse(resp);
+      },
+    });
+
+    console.log("[BG][SETTINGS] → OFF", { reqId: id, event });
+    ports.offscreen.postMessage(msg);
+
+    return true; // async
+  }
 });
+
+type Pending = { resolve: (resp: any) => void };
+const pending = new Map<string, Pending>();
 
 // ---------- Offscreen 보장 ----------
 const OFF_URL = chrome.runtime.getURL("src/offscreen/offscreen.html");
@@ -347,12 +385,11 @@ chrome.runtime.onConnect.addListener((p) => {
     if (!ports.offscreen) ensureOffscreen();
 
     p.onMessage.addListener((msg) => {
-      // content → offscreen
       ports.offscreen?.postMessage({ ...msg, tabId: (p.sender?.tab?.id ?? -1) });
     });
 
     p.onDisconnect.addListener(() => {
-      const entry = [...ports.content.entries()].find(([_, port]) => port === p);
+      const entry = [...ports.content.entries()].find(([, port]) => port === p);
       if (entry) ports.content.delete(entry[0]);
     });
 
@@ -362,16 +399,39 @@ chrome.runtime.onConnect.addListener((p) => {
     ports.offscreen = p;
 
     p.onMessage.addListener((msg) => {
-      // offscreen → content (탭 타깃 우선)
+      // ===== Offscreen → BG: 설정 ACK/ERROR =====
+      if (msg?.topic === "OFFSCREEN:SETTINGS_ACK" && msg?.reqId) {
+        const id = String(msg.reqId);
+        const ent = pending.get(id);
+        if (ent) {
+          pending.delete(id);
+          console.log("[BG][SETTINGS] ACK from OFF:", id, msg.data);
+          ent.resolve({ ok: true, data: msg.data });
+        }
+        return;
+      }
+      if (msg?.topic === "OFFSCREEN:SETTINGS_ERROR" && msg?.reqId) {
+        const id = String(msg.reqId);
+        const ent = pending.get(id);
+        if (ent) {
+          pending.delete(id);
+          console.warn("[BG][SETTINGS] ERROR from OFF:", id, msg.error, msg.data);
+          ent.resolve({ ok: false, error: msg.error, data: msg.data });
+        }
+        return;
+      }
+
+      // 일반 라우팅: offscreen → content (탭 타깃 우선)
       const tabId = (msg.tabId ?? p.sender?.tab?.id) as number | undefined;
       if (tabId && ports.content.has(tabId)) {
         ports.content.get(tabId)!.postMessage(msg);
       } else {
-        ports.content.forEach(cp => cp.postMessage(msg)); // 브로드캐스트
+        ports.content.forEach(cp => cp.postMessage(msg));
       }
     });
 
-    p.onDisconnect.addListener(() => { if (ports.offscreen === p) ports.offscreen = null; });
+    p.onDisconnect.addListener(() => {
+      if (ports.offscreen === p) ports.offscreen = null;
+    });
   }
 });
-

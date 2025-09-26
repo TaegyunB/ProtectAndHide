@@ -142,7 +142,7 @@ public class ImageAIAnalysisClient implements AIAnalysisClient {
                 ImageProcessingRequest.ImageData imageData = processingRequest.getImageDataList().get(index);
 
                 return ImageAIRequest.ImageFile.builder()
-                    .id(generateImageId(processingRequest.getRequestId(), index))
+                    .id(getImageId(imageData, processingRequest.getRequestId(), index))
                     .filename(generateFilename(imageData, index))
                     .imageData(imageData.getData())
                     .mimeType(imageData.getMimeType())
@@ -157,7 +157,18 @@ public class ImageAIAnalysisClient implements AIAnalysisClient {
     }
 
     /**
-     * 고유한 이미지 ID 생성
+     * 이미지 ID 조회
+     * 클라이언트에서 제공한 elementId를 우선 사용, 없으면 생성
+     */
+    private String getImageId(ImageProcessingRequest.ImageData imageData, String requestId, int index) {
+        if (imageData.getElementId() != null && !imageData.getElementId().trim().isEmpty()) {
+            return imageData.getElementId();
+        }
+        return generateImageId(requestId, index);
+    }
+
+    /**
+     * 고유한 이미지 ID 생성 (fallback)
      */
     private String generateImageId(String requestId, int index) {
         return String.format("%s-img-%d", requestId, index);

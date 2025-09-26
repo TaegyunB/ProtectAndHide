@@ -86,8 +86,117 @@ port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
     if (msg.tabId != null && batch?.reqId) {
       reqTab.set(batch.reqId, msg.tabId);
     }
-    websocket.emit('analyze_text', batch); // ← 여기서 socket.emit 사용
+    websocket.emit("analyze_text", batch); // ← 여기서 socket.emit 사용
   }
+});
+
+// ====== 핵심 추가: SETTINGS 업데이트 릴레이 ======
+// commitSettings.ts 는 chrome.runtime.sendMessage({ topic: 'OFFSCREEN:SOCKET_EMIT', event, data }) 를 호출함.
+// 여기서 'settings-update'는 ACK 콜백이 아니라 서버 푸시 이벤트로 처리한다.
+chrome.runtime.onMessage.addListener((msg: any, _sender, sendResponse) => {
+  if (!msg || msg.topic !== 'OFFSCREEN:SOCKET_EMIT') return;
+
+  const { event, data, timeoutMs = 7000 } = msg;
+
+  // settings-update: 서버가 별도 이벤트("setting-updated"/"settings-updated")로 응답하므로,
+  // emit ACK 콜백을 쓰지 않는다.
+  if (event === 'settings-update') {
+    let settled = false;
+
+    const onSuccess = (payload: any) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      chrome.runtime.sendMessage({
+        topic: 'OFFSCREEN:SETTINGS_ACK',
+        data: payload,
+      });
+    };
+
+    const onError = (err: any) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      chrome.runtime.sendMessage({
+        topic: 'OFFSCREEN:SETTINGS_ERROR',
+        data: err,
+      });
+    };
+
+    const cleanup = () => {
+      sio.off('setting-updated', onSuccess);
+      sio.off('settings-updated', onSuccess);
+      sio.off('error', onError);
+      clearTimeout(timer);
+    };
+
+    // 서버가 둘 중 하나로 성공을 알려줄 수 있음
+    sio.once('setting-updated', onSuccess);
+    sio.once('settings-updated', onSuccess);
+    // 서버 표준 에러 이벤트 (ErrorSocketDto: { isError, errorCode, message })
+    sio.once('error', onError);
+
+    const timer = setTimeout(() => {
+      onError({
+        isError: true,
+        errorCode: 'CL108',
+        message: 'Timeout waiting for settings-updated',
+      });
+    }, timeoutMs);
+
+    try {
+      sio.emit('settings-update', data);
+    } catch (e: any) {
+      onError({
+        isError: true,
+        errorCode: 'SO101',
+        message: e?.message || 'Socket emit failed',
+      });
+    }
+
+    // sendMessage 콜백 기대를 충족시켜 콘솔 경고 방지
+    sendResponse?.({ ok: true, note: 'deferred-by-server-event' });
+    return true; // async
+  }
+
+  // ====== 일반 이벤트 기본 처리 (ACK 콜백 사용) ======
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (!settled) {
+      settled = true;
+      chrome.runtime.sendMessage({
+        topic: 'OFFSCREEN:GENERIC_ERROR',
+        error: 'Timeout waiting for ACK',
+        event,
+      });
+    }
+  }, timeoutMs);
+
+  try {
+    sio.emit(event, data, (ack: any) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.runtime.sendMessage({
+        topic: 'OFFSCREEN:GENERIC_ACK',
+        event,
+        data: ack,
+      });
+    });
+  } catch (e: any) {
+    if (!settled) {
+      settled = true;
+      clearTimeout(timer);
+      chrome.runtime.sendMessage({
+        topic: 'OFFSCREEN:GENERIC_ERROR',
+        event,
+        error: e?.message || String(e),
+      });
+    }
+  }
+
+  sendResponse?.({ ok: true, note: 'ack-will-arrive-async' });
+  return true; // async
 });
 
 // 필요하면 호출해서 핑 보낼 수 있음
