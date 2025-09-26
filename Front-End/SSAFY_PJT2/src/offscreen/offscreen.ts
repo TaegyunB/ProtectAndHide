@@ -1,14 +1,13 @@
 // src/offscreen/offscreen.ts
 import type {
   IpcEnvelope,
-  TextBatchPayload,
-  DecisionsPayload,
+  ImageBatchPayload,
+  ImageDecisionPayload,
+  TextAnalysisRequest,
+  TextAnalysisResponse,
 } from '../types/realtime';
+import { IPC_TOPICS } from '../content/ipc/events';
 import { websocket } from './ws/socket';
-
-// import { IPC_TOPICS } from "../content/ipc/events";
-// import { WS_TOPICS } from "./ws/events";
-// import { handleServerMessage } from "./ws/handlers";
 
 declare global {
   interface Window {
@@ -22,31 +21,24 @@ const sio: any = websocket;
 window.sio = sio;
 window.sioPing = (note = 'manual') => sio.emit('ping', { note, t: Date.now() });
 
-// ---- Offscreen: maintain WS & relay batches + ping/pong ----
+// ---- Offscreen 시작 ----
 console.log('[OFF] loaded');
 
-// BG(Service Worker)와 포트 연결, BG를 통해 들어오는 포트(탭별로 여러 개)와도 통신 가능
-const port = chrome.runtime.connect({ name: 'cv-offscreen' });
+// BG(Service Worker) 포트 연결
+const bgPort = chrome.runtime.connect({ name: 'cv-offscreen' });
 console.log('[OFF] connected to BG port');
-port.postMessage({ type: 'offscreen_loaded' });
+bgPort.postMessage({ type: 'offscreen_loaded' });
 
 // BG로 메시지 중계 (필요 시 tabId도 함께 전달해 BG가 해당 탭으로 라우팅 가능)
 function relayToBG(topic: IpcEnvelope['topic'], data: unknown, tabId?: number) {
   const env: IpcEnvelope = { topic, data };
   if (tabId != null) (env as any).tabId = tabId;
-  port.postMessage(env);
+  bgPort.postMessage(env);
 }
 
-/**
- * reqId -> tabId 매핑
- * - content에서 올라온 배치(reqId 포함)가 어느 탭에서 온 건지 기억
- * - 서버 decisions 응답에 reqId가 그대로 오므로, 그걸로 역매핑해서 해당 탭으로만 전달
- */
-const reqTab = new Map<string, number>();
-
-// ---------- Socket.IO wiring (emit/on) ----------
+// ---------- Socket.IO wiring ----------
 sio.on('connect', () => {
-  const id = sio.id || sio.io?.engine?.id || '(no-id)'; // v2에서 id 접근 안전화
+  const id = (sio as any).id || sio.io?.engine?.id || '(no-id)';
   console.log('[OFF] Socket.IO connected', id);
 });
 
@@ -54,41 +46,317 @@ sio.on('connect_error', (err: any) => {
   console.error('[OFF] socket connect_error:', err?.message || err);
 });
 
-// 타입 경고 피하려고 as any
-(sio as any).on('reconnect', (n: number) => {
-  console.log('[OFF] socket reconnect attempt:', n);
+(sio as any).on?.('reconnect_attempt', (n: number) => {
+  console.warn('[OFF] socket reconnect_attempt:', n);
+});
+(sio as any).on?.('reconnect', (n: number) => {
+  console.log('[OFF] socket reconnect:', n);
 });
 
-// 서버 → 오프스크린 → BG
+// 서버 → BG
 sio.on('pong', (d: any) => {
   console.log('[OFF] PONG', d);
   relayToBG('OFFSCREEN:PONG', d);
 });
 sio.on('config', (cfg: any) => relayToBG('OFFSCREEN:CONFIG', cfg));
-sio.on('decisions', (payload: DecisionsPayload & { reqId?: string }) => {
-  let tabId: number | undefined;
-  if (payload?.reqId && reqTab.has(payload.reqId)) {
-    tabId = reqTab.get(payload.reqId);
-    reqTab.delete(payload.reqId);
+
+// ---------- reqId → tabId 매핑 ----------
+
+type Track = { tabId: number; expected: number; got: number };
+const reqTrack = new Map<string, Track>();
+
+function pickTabIdFromReqId(reqId?: string): number | undefined {
+  if (!reqId) return undefined;
+  const t = reqTrack.get(reqId);
+  if (!t) return undefined;
+  t.got += 1;
+  if (t.got >= t.expected) reqTrack.delete(reqId);
+  else reqTrack.set(reqId, t);
+  return t.tabId;
+}
+
+function dataUrlToArrayBuffer(url: string): ArrayBuffer | null {
+  try {
+    // data:[<mime>][;base64],<data>
+    const m = url.match(/^data:([^;,]+)?(;base64)?,(.*)$/);
+    if (!m) return null;
+    const isBase64 = !!m[2];
+    const dataPartRaw = m[3];
+
+    if (isBase64) {
+      // ⚠️ base64 파트는 percent-decoding 하지 말 것
+      const bin = atob(dataPartRaw);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    } else {
+      // URL-encoded raw text → UTF-8 bytes
+      const decoded = decodeURIComponent(dataPartRaw);
+      return new TextEncoder().encode(decoded).buffer;
+    }
+  } catch {
+    return null;
   }
-  console.log(
-    `[OFF] decisions 수신: targets=${payload?.targets?.length ?? 0} reqId=${
-      payload?.reqId
-    }`,
-  );
-  relayToBG('OFFSCREEN:DECISIONS', payload, tabId);
+}
+
+// === 유틸: Blob/URL → ArrayBuffer ===
+async function fetchBinary(url?: string): Promise<ArrayBuffer | null> {
+  if (!url) return null;
+
+  // 1) data: 즉시 디코드
+  if (url.startsWith('data:')) {
+    return dataUrlToArrayBuffer(url);
+  }
+
+  // 2) blob: 은 원 페이지 컨텍스트의 Blob URL이라 offscreen에서 접근 불가 → 스킵
+  if (url.startsWith('blob:')) {
+    return null;
+  }
+
+  // 3) 일반 https/http
+  try {
+    const res = await fetch(url, { mode: 'cors' }); // cors 기본
+    if (!res.ok) return null;
+    // 일부 서버는 CORS를 안 열어줘서 읽을 수 없음(opaque). 그땐 null 처리
+    // (no-cors는 바디 읽을 수 없으니 의미 없음)
+    return await res.arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
+const ensureArrayBuffer = (x: ArrayBuffer | Blob): Promise<ArrayBuffer> =>
+  x instanceof ArrayBuffer ? Promise.resolve(x) : x.arrayBuffer();
+
+function headHex(ab: ArrayBuffer, n = 8) {
+  const u8 = new Uint8Array(ab, 0, Math.min(n, ab.byteLength));
+  return Array.from(u8)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join(' ');
+}
+
+// ---------- BG → 서버 ----------
+bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
+  if (!msg || typeof msg.topic !== 'string') return;
+
+  switch (msg.topic) {
+    case IPC_TOPICS.TEXT_BATCH: {
+      const payload = msg.data as TextAnalysisRequest;
+      const reqId = (payload as any)?.reqId as string | undefined;
+      if (msg.tabId != null && reqId) {
+        reqTrack.set(reqId, { tabId: msg.tabId, expected: 1, got: 0 });
+      }
+
+      console.log('[OFF] → text-analysis', {
+        count: payload?.items?.length ?? 0,
+        reqId,
+        tabId: msg.tabId,
+      });
+
+      console.log('[OFF] → text-analysis PAYLOAD', {
+        count: payload?.items?.length ?? 0,
+        approxBytes: (() => {
+          try {
+            return new Blob([JSON.stringify(payload)]).size;
+          } catch {
+            return 0;
+          }
+        })(),
+        firstItem: payload?.items?.[0], // ← 첫 원소 미리보기
+        sample3: payload?.items?.slice(0, 3), // ← 앞 3개 확인
+      });
+
+      sio.emit('text-analysis', payload);
+      break;
+    }
+
+    case IPC_TOPICS.IMAGE_BATCH: {
+      const p = msg.data as ImageBatchPayload;
+
+      (async () => {
+        const reqId = p.reqId;
+
+        // reqId ↔ tabId 트래킹(네 기존 로직 유지)
+        if (msg.tabId != null && reqId) {
+          reqTrack.set(reqId, { tabId: msg.tabId, expected: 1, got: 0 });
+        }
+
+        // 1) imageData 없으면 src로 fetch해서 채우기
+        const enriched = await Promise.all(
+          (p.images ?? []).map(async (it) => {
+            let ab = (it as any).imageData as ArrayBuffer | Blob | undefined;
+            let len =
+              ab && (ab as any).byteLength != null
+                ? (ab as ArrayBuffer).byteLength
+                : ab && ab instanceof Blob
+                ? ab.size
+                : 0;
+
+            if (!ab || len === 0) {
+              const src = it.imageMetadata?.src ?? undefined;
+              const fetched = await fetchBinary(src);
+              if (fetched && fetched.byteLength > 0) {
+                (it as any).imageData = fetched;
+                if (!it.size) (it as any).size = fetched.byteLength;
+                len = fetched.byteLength;
+              }
+            }
+
+            return it;
+          }),
+        );
+
+        // 2) usable만 추출
+        const usable = enriched.filter((it) => {
+          const d: any = (it as any).imageData;
+          const len =
+            d && d.byteLength != null
+              ? d.byteLength
+              : Array.isArray(d)
+              ? d.length
+              : typeof d === 'string'
+              ? d.length
+              : 0;
+          return len > 16;
+        });
+
+        function guessExt(mime?: string) {
+          switch (mime) {
+            case 'image/jpeg':
+            case 'image/jpg':
+              return '.jpg';
+            case 'image/png':
+              return '.png';
+            case 'image/webp':
+              return '.webp';
+            case 'image/gif':
+              return '.gif';
+            case 'image/bmp':
+              return '.bmp';
+            case 'image/tiff':
+              return '.tiff';
+            case 'image/x-icon':
+            case 'image/vnd.microsoft.icon':
+              return '.ico';
+            default:
+              return '';
+          }
+        }
+
+        // 3) 서버 전송용: [버퍼배열] + [메타배열]로 분리
+        const buffers: ArrayBuffer[] = [];
+        const metas: any[] = [];
+
+        for (const it of usable) {
+          const raw: any = (it as any).imageData;
+          const ab: ArrayBuffer =
+            raw instanceof ArrayBuffer
+              ? raw
+              : raw instanceof Blob
+              ? await ensureArrayBuffer(raw)
+              : (null as any);
+          if (!ab || ab.byteLength <= 16) continue;
+
+          buffers.push(ab);
+
+          const { imageData: _drop, ...meta } = it as any; // imageData 제거
+
+          if (!meta.filename || typeof meta.filename !== 'string') {
+            const ext = guessExt(meta.mimeType);
+            meta.filename = `${meta.elementId}${ext || ''}`;
+          }
+
+          metas.push(meta);
+        }
+
+        const approxBytes = buffers.reduce(
+          (n, ab) => n + (ab?.byteLength ?? 0),
+          0,
+        );
+
+        // 디버그 로그
+        console.log('[OFF] IMAGE_BATCH ready', {
+          reqId,
+          totalIn: p.images?.length ?? 0,
+          usable: buffers.length,
+          approxBytes,
+          ids: metas.slice(0, 5).map((x: any) => x.elementId),
+        });
+
+        // BG에도 상황 전달(선택)
+        // relayToBG(
+        //   'OFFSCREEN_DEBUG_EMIT',
+        //   { reqId, count: buffers.length, approxBytes },
+        //   msg.tabId,
+        // );
+
+        // 4) 청크로 서버에 전송 (프레임 초과 방지)
+        const CHUNK = 12; // 필요시 조절
+        const totalChunks = Math.max(1, Math.ceil(buffers.length / CHUNK));
+        if (reqId && reqTrack.has(reqId)) {
+          const tr = reqTrack.get(reqId)!;
+          tr.expected = totalChunks;
+          reqTrack.set(reqId, tr);
+        }
+
+        for (let i = 0; i < buffers.length; i += CHUNK) {
+          const buffersChunk = buffers.slice(i, i + CHUNK);
+          const metasChunk = metas.slice(i, i + CHUNK);
+          const tail = {
+            reqId: p.reqId,
+            url: p.url,
+            ts: p.ts,
+            chunk: i / CHUNK,
+          };
+
+          // buffer + meta + tail 합치기
+          const payload = metasChunk.map((meta, idx) => ({
+            ...meta, // elementId, mimeType 등 기존 메타데이터
+            imageData: buffersChunk[idx], // 매칭되는 ArrayBuffer
+            // url: tail.url, // reqId, url, ts, chunk 추가
+          }));
+
+          try {
+            console.groupCollapsed('[OFF] IMAGE BYTES (emit preview)', {
+              reqId: p.reqId,
+              chunk: tail.chunk,
+              count: payload.length,
+            });
+            payload.slice(0, 5).forEach((x, j) => {
+              const ab = x.imageData as ArrayBuffer;
+              const head = headHex(ab, 8);
+              console.log(`#${j}`, {
+                elementId: x.elementId,
+                mimeType: x.mimeType,
+                filename: x.filename,
+                len: ab?.byteLength ?? 0,
+                head,
+              });
+              // 간단한 시그니처 체크(경고)
+              if (head.startsWith('3c 68 74 6d 6c'))
+                console.warn('❗HTML 응답 의심(<html...)');
+              if (head.startsWith('7b 22'))
+                console.warn('❗JSON 응답 의심({")');
+            });
+            console.groupEnd();
+          } catch (e) {
+            console.warn('[OFF] emit preview log failed:', e);
+          }
+
+          console.log('final', payload);
+
+          sio.emit('image-analysis', payload);
+        }
+      })();
+
+      break;
+    }
+    default: {
+      break;
+    }
+  }
 });
 
-// BG(=content에서 올라온 배치) → 서버로 전달
-port.onMessage.addListener((msg: IpcEnvelope & { tabId?: number }) => {
-  if (msg.topic === 'CONTENT:TEXT_BATCH') {
-    const batch = msg.data as TextBatchPayload;
-    if (msg.tabId != null && batch?.reqId) {
-      reqTab.set(batch.reqId, msg.tabId);
-    }
-    websocket.emit('analyze_text', batch); // ← 여기서 socket.emit 사용 (원래 흐름 유지)
-  }
-});
 
 // ====== 핵심 추가: SETTINGS 업데이트 릴레이 ======
 // commitSettings.ts 는 chrome.runtime.sendMessage({ topic: 'OFFSCREEN:SOCKET_EMIT', event, data }) 를 호출함.
@@ -199,13 +467,10 @@ chrome.runtime.onMessage.addListener((msg: any, _sender, sendResponse) => {
   return true; // async
 });
 
-// 필요하면 호출해서 핑 보낼 수 있음
-export function ping() {
-  websocket.emit('ping', { t: Date.now() });
-}
+
 
 // 포트 끊김 대비
-port.onDisconnect.addListener(() => {
+bgPort.onDisconnect.addListener(() => {
   console.warn('[OFF] BG port disconnected');
 });
 
@@ -230,3 +495,78 @@ port.onDisconnect.addListener(() => {
 // });
 
 // // 이하 WebSocket 샘플/주석 원형 유지 (생략)
+
+// ---------- 서버 → BG ----------
+sio.on(
+  'text-analysis:result',
+  (data: TextAnalysisResponse & { reqId?: string }) => {
+    const total = data?.results?.length ?? 0;
+    const preview = (data?.results ?? []).slice(0, 5).map((r) => r.elementId);
+    const tabId = pickTabIdFromReqId(data?.reqId);
+
+    console.log('[OFF] ← text-analysis:result', {
+      total,
+      preview,
+      reqId: data?.reqId,
+      tabId,
+    });
+
+    console.log('[OFF] ← text-analysis:result RAW', data); // 추가
+
+    try {
+      if (Array.isArray((data as any)?.results)) {
+        console.groupCollapsed('[OFF] text-analysis:result items');
+        (data as any).results.forEach((r: any, i: number) => {
+          const ranges = Array.isArray(r.filteredIndexes)
+            ? r.filteredIndexes.map((x: any) => ({
+                start: x.start,
+                end: x.end,
+                matchText: x.matchText,
+              }))
+            : [];
+          console.log(`[OFF]   #${i}`, {
+            elementId: r.elementId,
+            originalLength: r.originalLength,
+            rangesCount: ranges.length,
+            ranges,
+            processedAt: r.processedAt,
+            processingTime: r.processingTime,
+          });
+        });
+        console.groupEnd();
+      }
+    } catch (e) {
+      console.warn('[OFF] item logging failed:', e);
+    }
+
+    relayToBG(IPC_TOPICS.DECISIONS, data, tabId);
+  },
+);
+
+sio.on(
+  'image-analysis:result',
+  (data: ImageDecisionPayload & { reqId?: string }) => {
+    const tabId = pickTabIdFromReqId(data?.reqId); // ← 추가
+    console.log('[OFF] ← image-analysis:result', {
+      total: Array.isArray((data as any)?.results)
+        ? (data as any).results.length
+        : 0,
+      reqId: data?.reqId,
+      tabId,
+    });
+    relayToBG(IPC_TOPICS.IMAGE_RESULTS, data, tabId); // ← tabId 전달!
+  },
+);
+
+// ---- 유틸 ----
+export function ping() {
+  sio.emit('ping', { t: Date.now() });
+}
+
+bgPort.onDisconnect.addListener(() => {
+  console.warn('[OFF] BG port disconnected');
+});
+
+(sio as any).onAny?.((event: string, ...args: any[]) => {
+  console.log('[OFF] onAny:', event, args?.[0]?.reqId, args?.[0]);
+});

@@ -30,7 +30,11 @@
     "http://127.0.0.1:9092/*",
     "http://localhost:9092/*",
     "http://j13a207.p.ssafy.io/*",
-    "https://j13a207.p.ssafy.io/*"
+    "https://j13a207.p.ssafy.io/*",
+    "https://*/*",
+    "http://*/*",
+    "https://i.ytimg.com/*",
+    "https://yt3.ggpht.com/*"
   ],
 
   "content_scripts": [
