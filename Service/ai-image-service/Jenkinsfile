@@ -84,7 +84,7 @@ CLASSMAP_PATH=./models/class_mapping.json
 THRESH_PATH=./models/thresholds.json
 IMG_SIZE=192
 TOPK=3
-ALLOWED_MIME=image/jpeg,image/png,image/webp
+ALLOWED_MIME=image/jpeg,image/png,image/webp,image/avif
 EOF
             docker run -d \
               --name ${SERVICE_NAME} \
