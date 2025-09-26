@@ -45,8 +45,8 @@
     {
       "resources": [
         "src/assets/icons/logo.png",
-        "src/offscreen/offscreen.html",
-        "src/offscreen/offscreen.*"
+        "/offscreen.html",
+        "/offscreen.*"
       ],
       "matches": ["<all_urls>"]
     }
