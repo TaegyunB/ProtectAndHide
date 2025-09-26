@@ -83,13 +83,13 @@ ai:
   text:
     base-url: "http://localhost:8002"
   timeout-ms:  # HTTP 요청 관련 타임아웃
-    connect: 1500
-    read: 2500
-    write: 2500
-  retry:
-    max-attempts: 3
-    backoff-ms: 200
-    jitter: 0.3
+    connect: 150000
+    read: 25000
+    write: 25000
+#  retry:
+#    max-attempts: 3
+#    backoff-ms: 200
+#    jitter: 0.3
   upload:
     max-bytes: 10485760  # 10MB
 
