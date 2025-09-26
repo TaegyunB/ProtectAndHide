@@ -4,7 +4,8 @@ export const API_BASE_URL: string =
   (import.meta as any).env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
 
 export const SOCKET_IO_BASE: string =
-  (import.meta as any).env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, "") || "http://127.0.0.1:9092";
+  (import.meta as any).env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, "") ||
+  (window.location.protocol === 'https:' ? 'https://j13a207.p.ssafy.io' : 'http://127.0.0.1:9092');
 
 export const SOCKET_IO_PATH: string =
   (import.meta as any).env?.VITE_SOCKET_IO_PATH || "/socket.io";
@@ -40,3 +41,8 @@ export interface UseApiReturn<T> {
 
 export const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
 export const wsUrl = `${scheme}://${window.location.host}/ws`;
+
+// Socket.IO URL (HTTPS 지원)
+export const socketIOUrl = window.location.protocol === 'https:'
+  ? 'https://j13a207.p.ssafy.io'
+  : SOCKET_IO_BASE;
