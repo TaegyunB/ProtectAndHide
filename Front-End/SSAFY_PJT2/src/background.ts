@@ -392,7 +392,7 @@ type Pending = { resolve: (resp: unknown) => void };
 const pending = new Map<string, Pending>();
 
 // ---------- Offscreen 보장 ----------
-const OFF_URL = chrome.runtime.getURL('/offscreen.html');
+const OFF_URL = chrome.runtime.getURL('src/offscreen/offscreen.html');
 
 async function ensureOffscreen() {
   if (!('offscreen' in chrome)) {

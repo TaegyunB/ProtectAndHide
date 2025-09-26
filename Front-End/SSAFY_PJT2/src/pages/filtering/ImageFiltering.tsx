@@ -6,15 +6,13 @@ import { theme } from '../../styles/theme';
 import {
   getSettings,
   initSettings,
-  updateSettings,
-  type Settings,
+  updateSettings, // 추가: ACK 시 영구 저장
+  type Settings, // 전체 Settings 타입
   type ImageFilterSettings,
   type ImageFilterCategory,
   ALL_IMAGE_CATEGORIES,
 } from '../../utils/settings';
 import { commitSettingsUpdate } from '../../utils/commitSettings';
-
-type IncomingMsg = { topic?: string; [key: string]: unknown };
 
 const IMG_DEFAULTS: ImageFilterSettings = {
   enabled: true,
@@ -22,15 +20,18 @@ const IMG_DEFAULTS: ImageFilterSettings = {
   categories: [...ALL_IMAGE_CATEGORIES],
 };
 
-// 필요 시 실제 프로젝트 카테고리 라벨과 맞춰주세요
-const CATEGORY_LABELS: Record<ImageFilterCategory, string> = Object.fromEntries(
-  ALL_IMAGE_CATEGORIES.map((c) => [c, c]),
-) as Record<ImageFilterCategory, string>;
+const CATEGORY_LABELS: Record<ImageFilterCategory, string> = {
+  CRIME: '범죄',
+  ACCIDENT: '사건사고',
+  HORROR: '공포',
+  GORE: '고어',
+  SEXUAL: '성적 컨텐츠',
+};
 
 const ImageFiltering: React.FC = () => {
   const [loading, setLoading] = useState(true);
 
-  // UI 상태
+  // UI state
   const [enabled, setEnabled] = useState<boolean>(IMG_DEFAULTS.enabled);
   const [originalViewEnabled, setOriginalViewEnabled] = useState<boolean>(
     IMG_DEFAULTS.originalViewEnabled,
@@ -47,7 +48,7 @@ const ImageFiltering: React.FC = () => {
     IMG_DEFAULTS.categories,
   );
 
-  // 서버에 보낸 "완전한 Settings" 보관
+  // 추가: 서버에 보낸 "완전한 Settings"를 보관 → ACK 시 저장
   const pendingSaveRef = useRef<Settings | null>(null);
 
   const { showSnackbar, addPendingChange, confirmChanges, getSnackbarMessage } =
@@ -78,11 +79,10 @@ const ImageFiltering: React.FC = () => {
     })();
   }, []);
 
-  // 오프스크린 → 서버 푸시 이벤트 수신 (성공/실패 처리)
+  // 추가: 오프스크린 → 서버 푸시 이벤트 수신 (성공/실패 처리)
   useEffect(() => {
-    const onMsg = async (msg: unknown) => {
-      const m = msg as IncomingMsg;
-      if (m?.topic === 'OFFSCREEN:SETTINGS_ACK') {
+    const onMsg = async (msg: any) => {
+      if (msg?.topic === 'OFFSCREEN:SETTINGS_ACK') {
         if (pendingSaveRef.current) {
           try {
             await updateSettings(pendingSaveRef.current); // 영구 저장
@@ -103,7 +103,7 @@ const ImageFiltering: React.FC = () => {
         confirmChanges();
       }
 
-      if (m?.topic === 'OFFSCREEN:SETTINGS_ERROR') {
+      if (msg?.topic === 'OFFSCREEN:SETTINGS_ERROR') {
         // 실패 시 저장된 값을 다시 불러와 복구
         const cur = await getSettings();
         const img = {
@@ -131,92 +131,187 @@ const ImageFiltering: React.FC = () => {
     return () => chrome.runtime.onMessage.removeListener(onMsg);
   }, [confirmChanges]);
 
-  // 토글 핸들러
-  const handleEnabledToggle = useCallback(() => {
+  // chrome.storage 외부 변경 반영 (원코드 유지)
+  useEffect(() => {
+    const onChanged = (
+      changes: { [key: string]: chrome.storage.StorageChange },
+      area: string,
+    ) => {
+      if ((area === 'local' || area === 'sync') && changes.settingsDoc) {
+        const s = changes.settingsDoc.newValue?.settings;
+        if (s?.filterImage) {
+          const img: ImageFilterSettings = {
+            ...IMG_DEFAULTS,
+            ...s.filterImage,
+            categories:
+              s.filterImage.enabled === false
+                ? []
+                : s.filterImage.categories ?? [],
+          };
+          setEnabled(img.enabled);
+          setOriginalViewEnabled(img.originalViewEnabled);
+          setCategories(img.categories);
+        }
+      }
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, []);
+
+  // --- 로컬 상태만 변경 (확인에서 한 번에 소켓 커밋) ---
+  const onToggleEnabled = useCallback(() => {
     const next = !enabled;
     setEnabled(next);
-    addPendingChange('filterImage.enabled', next, origEnabled, () =>
+    addPendingChange('image.enabled', next, origEnabled, () =>
       Promise.resolve(),
     );
-  }, [enabled, origEnabled, addPendingChange]);
+    if (!next) {
+      setCategories([]);
+    } else if (categories.length === 0) {
+      setCategories([...ALL_IMAGE_CATEGORIES]);
+    }
+  }, [enabled, origEnabled, categories, addPendingChange]);
 
-  const handleOriginalViewToggle = useCallback(() => {
+  const onToggleOriginalView = useCallback(() => {
     const next = !originalViewEnabled;
     setOriginalViewEnabled(next);
     addPendingChange(
-      'filterImage.originalViewEnabled',
+      'image.originalViewEnabled',
       next,
       origOriginalViewEnabled,
       () => Promise.resolve(),
     );
   }, [originalViewEnabled, origOriginalViewEnabled, addPendingChange]);
 
-  const handleCategoryToggle = useCallback(
+  const onToggleCategory = useCallback(
     (cat: ImageFilterCategory) => {
-      const next = categories.includes(cat)
-        ? categories.filter((c) => c !== cat)
-        : [...categories, cat];
-      setCategories(next);
-      addPendingChange('filterImage.categories', next, origCategories, () =>
-        Promise.resolve(),
+      let nextCats: ImageFilterCategory[];
+      if (categories.includes(cat)) {
+        nextCats = categories.filter((c) => c !== cat);
+      } else {
+        nextCats = [...categories, cat];
+      }
+      setCategories(nextCats);
+
+      const wasOn = origCategories.includes(cat);
+      addPendingChange(
+        `image.category.${cat}`,
+        nextCats.includes(cat),
+        wasOn,
+        () => Promise.resolve(),
       );
     },
     [categories, origCategories, addPendingChange],
   );
 
-  const handleConfirmAll = useCallback(async () => {
-    const cur = await getSettings();
+  // --- 확인: 한 번에 소켓 커밋 ---
+  const onConfirm = useCallback(async () => {
+    // 1) 현재 저장된 전체 설정을 읽어와 이미지 설정만 덮어쓴다 (다른 페이지 설정 보존)
+    const current = await getSettings();
     const full: Settings = {
-      ...cur,
-      filterImage: { enabled, originalViewEnabled, categories },
+      ...current,
+      filterImage: {
+        enabled,
+        originalViewEnabled,
+        categories: enabled ? categories : [],
+      },
     };
+
+    console.log('[OPTIONS][IMG] commit start', full);
+
+    // 2) 보낸 값 보관 → ACK에서 영구 저장/확정
     pendingSaveRef.current = full;
-    await commitSettingsUpdate(full);
-  }, [enabled, originalViewEnabled, categories]);
+
+    // 3) 소켓 커밋 (성공 확정은 ACK에서 처리)
+    const res = await commitSettingsUpdate(full);
+
+    // 4) emit 자체 실패(전송 에러)만 즉시 복구
+    if (!res?.ok) {
+      const cur = await getSettings();
+      const img = {
+        ...IMG_DEFAULTS,
+        ...(cur.filterImage ?? {}),
+        categories:
+          cur.filterImage?.enabled === false
+            ? []
+            : cur.filterImage?.categories ?? IMG_DEFAULTS.categories,
+      };
+      setEnabled(img.enabled);
+      setOriginalViewEnabled(img.originalViewEnabled);
+      setCategories(img.categories);
+      pendingSaveRef.current = null;
+      confirmChanges();
+    }
+  }, [enabled, originalViewEnabled, categories, confirmChanges]);
 
   if (loading) return <div>불러오는 중…</div>;
 
   return (
     <div>
-      <h2 className="text-3xl font-bold mb-6">이미지 필터링</h2>
-
-      {/* 필터링 ON/OFF */}
-      <div className={`p-4 rounded-3xl bg-${theme.myBoxGrey}`}>
+      {/* 이미지 필터링 전체 */}
+      <div className={`p-4 rounded-3xl bg-${theme.myBoxGrey} mb-4`}>
         <div className="flex items-center justify-between">
-          <span>이미지 필터링 사용</span>
-          <ToggleButton isOn={enabled} onToggle={handleEnabledToggle} />
+          <div className="ml-4">
+            <h3 className={`text-lg font-semibold text-${theme.myBlack} mb-1`}>
+              이미지 필터링 설정
+            </h3>
+            <p className={`text-sm text-${theme.myGrey}`}>
+              AI 기반 이미지 필터링 기능이 적용됩니다.
+            </p>
+          </div>
+          <div className="mr-8">
+            <ToggleButton isOn={enabled} onToggle={onToggleEnabled} />
+          </div>
         </div>
       </div>
 
       {/* 원본 보기 */}
-      <div className={`p-4 rounded-3xl bg-${theme.myBoxGrey} mt-4`}>
+      <div className={`p-4 rounded-3xl bg-${theme.myBoxGrey} mb-8`}>
         <div className="flex items-center justify-between">
-          <span>원본 이미지 보기 허용</span>
-          <ToggleButton
-            isOn={originalViewEnabled}
-            onToggle={handleOriginalViewToggle}
-          />
+          <div className="ml-4">
+            <h3 className={`text-lg font-semibold text-${theme.myBlack} mb-1`}>
+              클릭 시 원본 보기
+            </h3>
+            <p className={`text-sm text-${theme.myGrey}`}>
+              필터링된 화면이 표시되며 클릭 시 원본을 확인할 수 있습니다.
+            </p>
+          </div>
+          <div className="mr-8">
+            <ToggleButton
+              isOn={originalViewEnabled}
+              onToggle={onToggleOriginalView}
+            />
+          </div>
         </div>
       </div>
 
-      {/* 카테고리 선택 */}
-      <div className="grid grid-cols-2 gap-2 mt-4">
-        {ALL_IMAGE_CATEGORIES.map((cat) => (
-          <label key={cat} className="flex items-center space-x-2">
-            <input
-              type="checkbox"
-              checked={categories.includes(cat)}
-              onChange={() => handleCategoryToggle(cat)}
-            />
-            <span>{CATEGORY_LABELS[cat]}</span>
-          </label>
+      {/* 개별 카테고리 */}
+      <div className={`rounded-3xl bg-${theme.myBoxGrey} overflow-hidden`}>
+        {ALL_IMAGE_CATEGORIES.map((cat, idx, arr) => (
+          <div
+            key={cat}
+            className={`flex items-center py-4 px-8 ${
+              idx < arr.length - 1 ? 'border-b border-gray-200' : ''
+            }`}
+          >
+            <span className={`text-xl text-${theme.myBlack} ml-2`}>
+              {CATEGORY_LABELS[cat]}
+            </span>
+            <div className="ml-auto mr-2 flex items-center">
+              <ToggleButton
+                isOn={categories.includes(cat)}
+                onToggle={() => onToggleCategory(cat)}
+              />
+            </div>
+          </div>
         ))}
       </div>
 
+      {/* 스낵바 */}
       <SnackBar
         isVisible={showSnackbar}
         message={getSnackbarMessage()}
-        onConfirm={handleConfirmAll}
+        onConfirm={onConfirm}
       />
     </div>
   );
