@@ -21,6 +21,9 @@ const textSocket = io(SOCKET_IO_BASE, {
 // 소켓 연결 이벤트
 textSocket.on('connect', () => {
   console.log('[CONTENT] Socket connected');
+});
+
+textSocket.on('user-settings', () => {
   sendUserSettings();
 });
 
