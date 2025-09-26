@@ -152,14 +152,14 @@ public class TextFilterHandler {
         if (result.getAnalysisResult() != null && result.getAnalysisResult().getTextResults() != null) {
             textResults = result.getAnalysisResult().getTextResults().stream()
                 .map(textResult -> {
-                    // 필터링된 인덱스 변환
+                    // 필터링된 인덱스 변환 (TextRange.category가 이미 List<String>)
                     List<TextAnalysisSocketResponse.FilteredIndex> filteredIndexes =
                         textResult.getHatefulRanges() != null ?
                         textResult.getHatefulRanges().stream()
                             .map(range -> TextAnalysisSocketResponse.FilteredIndex.builder()
                                 .start(range.getStartIndex())
                                 .end(range.getEndIndex())
-                                .type(range.getCategory())
+                                .type(range.getCategory())  // TextRange.category가 이미 List<String>이므로 그대로 사용
                                 .confidence(range.getScore())
                                 .build())
                             .collect(Collectors.toList()) :
