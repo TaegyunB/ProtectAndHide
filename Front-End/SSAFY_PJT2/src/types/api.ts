@@ -2,7 +2,7 @@
 
 export const API_BASE_URL: string =
   import.meta.env?.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
-  'http://127.0.0.1:8000';
+  (window.location.protocol === 'https:' ? 'https://j13a207.p.ssafy.io' : 'http://127.0.0.1:8000');
 
 export const SOCKET_IO_BASE: string =
   import.meta.env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, '') ||
