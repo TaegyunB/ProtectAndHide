@@ -17,7 +17,7 @@ import java.util.Set;
 public class ImageAIRequest {
 
     private static final Set<String> ALLOWED_MIME_TYPES = Set.of(
-            "image/jpeg", "image/jpg", "image/png", "image/webp"
+            "image/jpeg", "image/jpg", "image/png", "image/gif", "image/webp", "image/avif", "image/bmp", "image/tiff", "image/x-icon"
     );
     private static final long MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
