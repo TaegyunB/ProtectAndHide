@@ -81,7 +81,7 @@
 // src/content/ipc/listeners.ts
 import { IPC_TOPICS } from "./events";
 import type { IpcEnvelope, TextAnalysisResponse, FilteredIndex } from "../../types/realtime";
-import { applyImageDecisions } from "../ImageBlur";
+import { applyImageDecisions } from "../imageBlur";
 
 function ensureSentenceBlurStyle() {
   if (document.getElementById("cv-text-blur-style")) return;

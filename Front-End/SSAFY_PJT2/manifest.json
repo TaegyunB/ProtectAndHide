@@ -35,7 +35,10 @@
     "http://*/*",
     "https://i.ytimg.com/*",
     "https://*.ytimg.com/*",
-    "https://yt3.ggpht.com/*"
+    "https://yt3.ggpht.com/*",
+    "https://imgnews.pstatic.net/*", 
+    "https://n.news.naver.com/*",     
+    "https://news.naver.com/*"    
   ],
 
   "content_scripts": [

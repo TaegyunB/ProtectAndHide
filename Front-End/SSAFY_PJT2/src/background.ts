@@ -73,9 +73,29 @@ chrome.storage.onChanged.addListener((changes, namespace) => {
   }
 });
 
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type === 'OPEN_OPTIONS') chrome.runtime.openOptionsPage();
-});
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'OPEN_OPTIONS') {
+    chrome.runtime.openOptionsPage();
+}
+
+ // ✅ CORS 프리 이미지 fetch 프록시
+  if (msg?.type === 'FETCH_IMAGE' && typeof msg.url === 'string') {
+    (async () => {
+      try {
+        const resp = await fetch(msg.url, {
+          credentials: 'omit',  // 쿠키/자격 미포함
+          cache: 'no-store',
+        });
+        const mime = resp.headers.get('content-type') || '';
+        const buf = await resp.arrayBuffer();
+        sendResponse({ ok: true, mime, buf });
+      } catch (e) {
+        sendResponse({ ok: false, error: String(e) });
+      }
+    })();
+    return true; // ← 비동기 응답을 위해 꼭 필요
+  }
+});;
 
 // ---------- Offscreen 보장 ----------
 const OFF_URL = chrome.runtime.getURL('offscreen.html');
