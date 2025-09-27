@@ -257,16 +257,11 @@ export function mkOverlay(
   if (!tooSmall) {
     const label = document.createElement('span');
     label.className = 'cv-text';
-    const [line1, line2] = String(text).split('\n');
+    const line1 = String(text);
     if (line1) {
       const first = document.createElement('span');
       first.textContent = line1;
       label.appendChild(first);
-    }
-    if (line2) {
-      const second = document.createElement('small');
-      second.textContent = line2;
-      label.appendChild(second);
     }
     inner.appendChild(label);
   }
@@ -314,7 +309,7 @@ export function applyImageDecisions(payload: ImageDecisionPayload) {
     if (r.shouldBlur) {
       img.classList.add('cv-blurred');
       img.classList.remove('cv-blurred-temp');
-      mkOverlay(img, r.elementId, 'blurred', `필터링 완료\n사유: ${mapCategoryToKo(r.primaryCategory)}`);
+      mkOverlay(img, r.elementId, 'blurred', `사유: ${mapCategoryToKo(r.primaryCategory)}`);
     } else {
       img.classList.remove('cv-blurred', 'cv-blurred-temp');
     }
