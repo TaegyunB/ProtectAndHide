@@ -24,9 +24,12 @@ window.sioPing = (note = 'manual') => sio.emit('ping', { note, t: Date.now() });
 // ---- Offscreen 시작 ----
 console.log('[OFF] loaded');
 
-
 // ==== primaryCategory 트래커 ====
-type DecisionItem = { elementId: string; shouldBlur: boolean; primaryCategory?: string };
+type DecisionItem = {
+  elementId: string;
+  shouldBlur: boolean;
+  primaryCategory?: string;
+};
 
 const categoryStats = new Map<string, number>();
 
@@ -40,22 +43,33 @@ function trackCategories(items: DecisionItem[] | undefined | null) {
 }
 
 // 콘솔/스크립트에서 부르기 쉽게 window에 헬퍼 노출
-(Object.assign(window as any, {
+Object.assign(window as any, {
   cvListCategories: () => {
     const list = [...categoryStats.entries()]
-      .sort((a,b) => b[1]-a[1])
+      .sort((a, b) => b[1] - a[1])
       .map(([name, count]) => ({ name, count }));
     console.table(list);
     return list;
   },
-  cvClearCategories: () => { categoryStats.clear(); console.log('[OFF] categoryStats cleared'); },
-})) as any;
+  cvClearCategories: () => {
+    categoryStats.clear();
+    console.log('[OFF] categoryStats cleared');
+  },
+}) as any;
 
 // 서버 ACK → ImageDecisionPayload 형태로 정규화
 function normalizeImageAck(
   ack: any,
-  reqId?: string
-): { results: Array<{ elementId: string; shouldBlur: boolean; confidence?: number; primaryCategory?: string }>; reqId?: string } {
+  reqId?: string,
+): {
+  results: Array<{
+    elementId: string;
+    shouldBlur: boolean;
+    confidence?: number;
+    primaryCategory?: string;
+  }>;
+  reqId?: string;
+} {
   if (!ack) return { results: [], reqId };
   // 1) { results: [...] } 형태
   if (Array.isArray(ack.results)) {
@@ -68,7 +82,6 @@ function normalizeImageAck(
   // 3) 알 수 없으면 빈 결과
   return { results: [], reqId };
 }
-
 
 // BG(Service Worker) 포트 연결
 const bgPort = chrome.runtime.connect({ name: 'cv-offscreen' });
@@ -243,14 +256,39 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
               const fetched = await fetchBinary(src);
               if (fetched && fetched.byteLength > 0) {
                 (it as any).imageData = fetched;
-                if (!it.size) (it as any).size = fetched.byteLength;
-                len = fetched.byteLength;
+                (it as any).size = fetched.byteLength;
+                console.log('[OFF][DEBUG] headHex', headHex(fetched, 8), src);
+                console.log(
+                  '[OFF] fetched thumb',
+                  it.elementId,
+                  headHex(fetched, 8),
+                );
+              } else {
+                console.warn('[OFF] failed to fetch thumb', src);
               }
             }
 
             return it;
           }),
         );
+
+        for (const it of enriched) {
+          const raw: any = (it as any).imageData;
+          const ab: ArrayBuffer =
+            raw instanceof ArrayBuffer
+              ? raw
+              : raw instanceof Blob
+              ? await ensureArrayBuffer(raw)
+              : (null as any);
+          if (!ab) continue;
+          console.log(
+            '[OFF][STEP-A] head after enrich',
+            it.elementId,
+            it.mimeType,
+            ab?.byteLength ?? 0,
+            headHex(ab, 8), // ← 여기서 04 FF D8.. 인지 FF D8.. 인지 확인
+          );
+        }
 
         // 2) usable만 추출
         const usable = enriched.filter((it) => {
@@ -384,9 +422,7 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
 
           console.log('final', payload);
 
-        
-
-        sio.emit('image-analysis', payload, (ack: any) => {
+          sio.emit('image-analysis', payload, (ack: any) => {
             try {
               // 같은 reqId를 쏜 탭으로 정확히 돌려보내기
               const tabId = pickTabIdFromReqId(p.reqId);
@@ -394,9 +430,9 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
               // 서버 ACK을 콘텐츠가 먹을 수 있는 ImageDecisionPayload로 변환
               const decisions = normalizeImageAck(ack, p.reqId);
 
-              trackCategories(decisions.results)
+              trackCategories(decisions.results);
 
-              console.log('응답', ack)
+              console.log('응답', ack);
 
               // console.log('[OFF] server-ack for image-analysis', {
               //   reqId: decisions.reqId,
@@ -411,7 +447,6 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
               console.warn('[OFF] image-analysis ack handling failed:', e);
             }
           });
-
         }
       })();
 
@@ -422,7 +457,6 @@ bgPort.onMessage.addListener(async (msg: IpcEnvelope & { tabId?: number }) => {
     }
   }
 });
-
 
 // ====== 핵심 추가: SETTINGS 업데이트 릴레이 ======
 // commitSettings.ts 는 chrome.runtime.sendMessage({ topic: 'OFFSCREEN:SOCKET_EMIT', event, data }) 를 호출함.
@@ -533,8 +567,6 @@ chrome.runtime.onMessage.addListener((msg: any, _sender, sendResponse) => {
   return true; // async
 });
 
-
-
 // 포트 끊김 대비
 bgPort.onDisconnect.addListener(() => {
   console.warn('[OFF] BG port disconnected');
@@ -609,27 +641,17 @@ sio.on(
   },
 );
 
-sio.on(
-  'image-analysis',
-  (data: ImageDecisionPayload & { reqId?: string }) => {
-    const tabId = pickTabIdFromReqId(data?.reqId); // ← 추가
-    console.log('[OFF] ← image-analysis:result', {
-      total: Array.isArray((data as any)?.results)
-        ? (data as any).results.length
-        : 0,
-      reqId: data?.reqId,
-      tabId,
-    });
-    relayToBG(IPC_TOPICS.IMAGE_RESULTS, data, tabId); // ← tabId 전달!
-  },
-);
-
-// sio.once('image-analysis', (d:any) => {
-//   console.log('[OFF] DIRECT on(image-analysis) <-', d);
-// });
-// sio.once('image-analysis:result', (d:any) => {
-//   console.log('[OFF] DIRECT on(image-analysis:result) <-', d);
-// });
+sio.on('image-analysis', (data: ImageDecisionPayload & { reqId?: string }) => {
+  const tabId = pickTabIdFromReqId(data?.reqId); // ← 추가
+  console.log('[OFF] ← image-analysis:result', {
+    total: Array.isArray((data as any)?.results)
+      ? (data as any).results.length
+      : 0,
+    reqId: data?.reqId,
+    tabId,
+  });
+  relayToBG(IPC_TOPICS.IMAGE_RESULTS, data, tabId); // ← tabId 전달!
+});
 
 // ---- 유틸 ----
 export function ping() {

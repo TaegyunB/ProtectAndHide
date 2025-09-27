@@ -5,18 +5,14 @@ import type {
 } from '../types/realtime';
 import { emitImageBatch } from './ipc/emits';
 
-const MAX_BYTES = 2_000_000;
+const MAX_BYTES = 1_000_000;
 const SUPPORTED = [
   'image/jpeg',
   'image/jpg',
   'image/png',
   'image/webp',
-  'image/gif',
   'image/bmp',
   'image/tiff',
-  'image/x-icon',
-  'image/vnd.microsoft.icon',
-  'image/avif',
 ];
 const genReqId = () =>
   'req_' +
@@ -24,62 +20,7 @@ const genReqId = () =>
   '_' +
   Math.random().toString(36).slice(2, 8);
 
-//올바른 mime/filename
-const mimeToExt: Record<string, string> = {
-  'image/jpeg': '.jpg',
-  'image/jpg': '.jpg',
-  'image/png': '.png',
-  'image/webp': '.webp',
-  'image/gif': '.gif',
-  'image/bmp': '.bmp',
-  'image/tiff': '.tiff',
-  'image/x-icon': '.ico',
-  'image/vnd.microsoft.icon': '.ico',
-  'image/avif': '.avif',
-};
 
-const BACKEND_OK = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-]);
-
-async function forceToJpeg(blob: Blob, quality = 0.92): Promise<Blob> {
-  // 원래부터 백엔드 허용 타입이면 그대로(선택: 그래도 JPEG 강제하고 싶으면 이 if 지워)
-  if (BACKEND_OK.has(blob.type)) return blob;
-
-  // Blob -> ImageBitmap -> (Offscreen)Canvas -> JPEG Blob
-  const bmp = await createImageBitmap(blob);
-  try {
-    if ('OffscreenCanvas' in window) {
-      const c = new OffscreenCanvas(bmp.width || 1, bmp.height || 1);
-      const g = c.getContext('2d')!;
-      g.drawImage(bmp, 0, 0);
-      return await c.convertToBlob({ type: 'image/jpeg', quality });
-    } else {
-      const c = document.createElement('canvas');
-      c.width = bmp.width || 1;
-      c.height = bmp.height || 1;
-      const g = c.getContext('2d')!;
-      g.drawImage(bmp, 0, 0);
-      return await new Promise<Blob>((res, rej) =>
-        c.toBlob(
-          (b) => (b ? res(b) : rej(new Error('toBlob failed'))),
-          'image/jpeg',
-          quality,
-        ),
-      );
-    }
-  } finally {
-    bmp.close?.();
-  }
-}
-
-function pickFilename(elementId: string, mime: string) {
-  const ext = mimeToExt[mime] ?? '';
-  return `${elementId}${ext}`;
-}
 
 let seq = 0;
 const idMap = new WeakMap<HTMLImageElement, string>();
@@ -95,50 +36,162 @@ function ensureId(img: HTMLImageElement) {
   return id;
 }
 
-async function blobFromImg(img: HTMLImageElement): Promise<Blob | null> {
-  // 최우선: HTMLImageElement → canvas → Blob (cross-origin 안전한 곳만)
-  try {
-    const c = document.createElement('canvas');
-    c.width = img.naturalWidth || img.width;
-    c.height = img.naturalHeight || img.height;
-    const ctx = c.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(img, 0, 0);
 
-    return await new Promise((res) =>
-      c.toBlob((b) => res(b!), 'image/jpeg', 0.92),
+const YT_OK_HOSTS = ["www.youtube.com", "m.youtube.com", "youtube.com"];
+
+const isYouTube = () => YT_OK_HOSTS.includes(location.hostname);
+
+function getTargetImages(): HTMLImageElement[] {
+  if (isYouTube()) {
+    // 유튜브 썸네일만 타겟 (섞이지 않게)
+    return Array.from(
+      document.querySelectorAll<HTMLImageElement>(
+        // 1) img 자체가 ytCoreImageHost 인 경우 + 2) 컨테이너 안의 실제 img
+        'img.ytCoreImageHost, .ytCoreImageHost img'
+      )
     );
-  } catch {
-    // fallback: src를 fetch (동일 출처만 가능)
+  }
+  // 일반 페이지는 모든 IMG
+  return Array.from(document.querySelectorAll('img'));
+}
+
+// === Concurrency & Backpressure ===
+const MAX_CONCURRENCY = 12;      // 동시에 처리할 IMG 개수
+const PENDING_TTL_MS = 5000;    // "분석중…" 최대 유지 시간
+const VIEWPORT_SETTLE_MS = 180; // 스크롤 직후 화면 정착 대기
+
+let inflightCount = 0;
+// elementId -> { key, timerId }
+const inflightMeta = new Map<string, { key: string; timerId: number | null }>();
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function beginLoading(elementId: string, key: string, img: HTMLImageElement) {
+  inflightKeyById.set(elementId, key);
+
+  // 기존 타이머 제거
+  const prev = inflightMeta.get(elementId);
+  if (prev?.timerId) clearTimeout(prev.timerId);
+
+  // 임시블러 + 오버레이(이미 있으면 mkOverlay가 교체)
+  img.setAttribute('data-cv-armed', '1');
+  img.classList.add('cv-blurred-temp');
+  mkOverlay(img, elementId, 'loading', '분석중…');
+
+  // TTL 후 자동 정리 (뷰포트 밖이면 제거)
+  const timerId = window.setTimeout(() => {
+    const still = inflightKeyById.get(elementId) === key;
+    const inView = inViewport(img);
+    if (!inView || !still) {
+      try { removeOverlay(elementId); } catch {}
+      img.classList.remove('cv-blurred-temp');
+      inflightKeyById.delete(elementId);
+      inflightMeta.delete(elementId);
+      doneKeys.delete(processKeyFor(img))
+    }
+  }, PENDING_TTL_MS);
+
+  inflightMeta.set(elementId, { key, timerId });
+}
+
+function endLoading(elementId: string) {
+  inflightKeyById.delete(elementId);
+  const m = inflightMeta.get(elementId);
+  if (m?.timerId) clearTimeout(m.timerId);
+  inflightMeta.delete(elementId);
+}
+
+function invalidateIfKeyChanged(img: HTMLImageElement, newKey: string) {
+  const elementId = img.dataset.cvId!;
+  const prevKey = inflightKeyById.get(elementId);
+  if (prevKey && prevKey !== newKey) {
+    endLoading(elementId);
+    try { removeOverlay(elementId); } catch {}
+    img.classList.remove('cv-blurred-temp');
+  }
+}
+
+
+
+
+// 항상 JPEG로 변환 시도하되, 불가 시 원본 Blob 반환 (백엔드에서 sharp로 변환)
+async function blobFromImg(img: HTMLImageElement): Promise<Blob | null> {
+  const src = img.currentSrc || img.src || "";
+  if (!src) return null;
+
+  // 1) 우선 DOM 이미지를 직접 캔버스에 그려보기 (빠름, 되면 바로 JPEG)
+  try {
+    if (img.naturalWidth && img.naturalHeight) {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext("2d");
+      if (!ctx) throw new Error("no-ctx");
+      ctx.drawImage(img, 0, 0);
+      const jpeg = await new Promise<Blob | null>(res =>
+        c.toBlob(b => res(b), "image/jpeg", 0.9)
+      );
+      if (jpeg) return jpeg;
+    }
+  } catch { /* tainted일 수 있음 → fetch 경로로 */ }
+
+  // 2) fetch로 원본을 가져와서(Blob는 same-origin 취급) 디코드→캔버스→JPEG
+  try {
+    const r = await fetch(src, { mode: "cors", credentials: "omit" });
+    if (!r.ok) throw new Error("fetch-fail");
+    const blob = await r.blob();
+
+    // 2-1) createImageBitmap 경로 (빠르고 넓게 지원)
     try {
-      const src = (img as HTMLImageElement).currentSrc || img.src;
-      const r = await fetch(src, {
-        mode: 'cors',
-        credentials: 'omit',
-        cache: 'no-store',
-        referrerPolicy: 'no-referrer',
-      });
+      const bmp = await createImageBitmap(blob);
+      const c = document.createElement("canvas");
+      c.width = bmp.width; c.height = bmp.height;
+      const ctx = c.getContext("2d");
+      if (!ctx) throw new Error("no-ctx");
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close?.();
+      const jpeg = await new Promise<Blob | null>(res =>
+        c.toBlob(b => res(b), "image/jpeg", 0.9)
+      );
+      if (jpeg) return jpeg;
+    } catch {
+      // 2-2) WebCodecs ImageDecoder (AVIF 안전빵)
+      // @ts-ignore
+      if ("ImageDecoder" in window) {
+        // @ts-ignore
+        const dec = new ImageDecoder({ data: blob, type: blob.type || "image/avif" });
+        const { image } = await dec.decode();
+        const c = document.createElement("canvas");
+        c.width = image.displayWidth; c.height = image.displayHeight;
+        const ctx = c.getContext("2d");
+        if (!ctx) throw new Error("no-ctx");
+        // @ts-ignore
+        if ("close" in image) image.close?.();
+        // drawImage는 VideoFrame/ImageBitmap 필요 → bitmap으로 포장
+        const fr = await createImageBitmap(blob);
+        ctx.drawImage(fr, 0, 0);
+        fr.close?.();
+        const jpeg = await new Promise<Blob | null>(res =>
+          c.toBlob(b => res(b), "image/jpeg", 0.9)
+        );
+        if (jpeg) return jpeg;
+      }
+      throw new Error("decode-fail");
+    }
+  } catch {
+    // 3) 마지막 폴백: 그래도 안되면 원본을 그대로 리턴 (서버 sharp 변환)
+    try {
+      const r = await fetch(src, { mode: "cors", credentials: "omit" });
       if (!r.ok) return null;
-      const blob = await r.blob();
-
-      const type =
-        blob.type ||
-        (/\.avif(\?|$)/i.test(src)
-          ? 'image/avif'
-          : /\.webp(\?|$)/i.test(src)
-          ? 'image/webp'
-          : /\.png(\?|$)/i.test(src)
-          ? 'image/png'
-          : 'image/jpeg');
-
-      return type === blob.type
-        ? blob
-        : new Blob([await blob.arrayBuffer()], { type });
+      return await r.blob(); // mime은 avif/heic일 수 있음
     } catch {
       return null;
     }
   }
+
+  return null;
 }
+
+
 
 function inViewport(el: Element) {
   const r = el.getBoundingClientRect();
@@ -223,97 +276,107 @@ function ensureStyle() {
   document.documentElement.appendChild(style);
 }
 
+
+const MIN_RENDER_W = 128;      // 화면에 보이는 최소 가로(px)
+const MIN_RENDER_H = 128;      // 화면에 보이는 최소 세로(px)
+const MIN_RENDER_AREA = 128 * 128; // 면적 기준 (선택)
+
+function isTooSmallToAnalyze(img: HTMLImageElement): boolean {
+  const r = img.getBoundingClientRect();   // 렌더된 크기 기준으로 판정
+  const rw = r.width || img.width || img.naturalWidth || 0;
+  const rh = r.height || img.height || img.naturalHeight || 0;
+
+  // data-attr로 강제 분석/무시도 가능
+  if (img.dataset.cvForce === '1') return false;  // 강제 분석
+  if (img.dataset.cvIgnore === '1') return true;  // 무시
+
+  // 한 변이 너무 작거나, 전체 면적이 작으면 스킵
+  if (rw < MIN_RENDER_W || rh < MIN_RENDER_H) return true;
+  if (rw * rh < MIN_RENDER_AREA) return true;
+
+  return false;
+}
+
+
 async function scanViewportAndSend() {
+  await sleep(VIEWPORT_SETTLE_MS);
+
   const pageUrl = location.href;
-  const imgs = Array.from(document.querySelectorAll('img')).filter(inViewport);
+  const imgs = getTargetImages().filter(inViewport);
+  // const imgs = Array.from(document.querySelectorAll('img')).filter(inViewport);
   if (!imgs.length) return;
+  if (inflightCount >= MAX_CONCURRENCY) return;
 
   const items: ImageItem[] = [];
-  for (const img of imgs) {
+  const debugLogs: any[] = [];   // 👈 디버그용 배열
+
+  for (const img of imgs as HTMLImageElement[]) {
+    if (isTooSmallToAnalyze(img)) continue; 
     const elementId = ensureId(img);
     const key = processKeyFor(img);
-    if (doneKeys.has(key)) continue;
 
+    if (doneKeys.has(key)) continue;
     if (inflightKeyById.get(elementId) === key) continue;
+
+    invalidateIfKeyChanged(img, key);
+    if (inflightCount + items.length >= MAX_CONCURRENCY) break;
 
     const blob = await blobFromImg(img);
     if (!blob) continue;
+    const mimeType = blob.type || 'image/jpeg';
+    if (!SUPPORTED.includes(mimeType)) continue;
+    if (blob.size > MAX_BYTES) continue;
 
-    //// 1) 백엔드 허용 타입이면 그대로, 아니면 JPEG으로 변환
-    const isOk = BACKEND_OK.has(blob.type);
-    const sendBlob = isOk ? blob : await forceToJpeg(blob);
+    beginLoading(elementId, key, img);
 
-    // 2) 라벨은 "실제 바이트"에 맞춰!
-    const mimeType = isOk ? blob.type || 'image/jpeg' : 'image/jpeg'; // 라벨도 JPEG로
-    const filename = pickFilename(elementId, mimeType);
+    const ab = await blob.arrayBuffer();
 
-    if (!SUPPORTED.includes(mimeType)) {
-      console.warn('[CONTENT] skip: unsupported mime', elementId, mimeType);
+    // 앞 8바이트 헥스
+    const head = Array.from(new Uint8Array(ab.slice(0, 8)))
+      .map(b => b.toString(16).padStart(2, "0"))
+      .join(" ");
+
+    if (
+      !(
+        head.startsWith("ff d8 ff") ||     // JPEG
+        head.startsWith("89 50 4e 47") ||  // PNG
+        head.startsWith("52 49 46 46")     // WEBP (RIFF....WEBP)
+      )
+    ) {
+      console.warn("[CONTENT] skip non-image resource", head, img.currentSrc);
       continue;
     }
-
-    if (sendBlob.size > MAX_BYTES) {
-      console.warn('[CONTENT] skip: too big', elementId, blob.size);
-      continue;
-    }
-
-    inflightKeyById.set(elementId, key);
-
-    mkOverlay(img, elementId, 'loading', '분석중…');
-
-    const ab = await sendBlob.arrayBuffer();
-
-    //JPEG 시그니처 확인
-    // const sig = (h: number[]) =>
-    //   h.map((b) => b.toString(16).padStart(2, '0')).join(' ');
-    // const head = Array.from(new Uint8Array(ab.slice(0, 4)));
-    // if (!(head[0] === 0xff && head[1] === 0xd8)) {
-    //   console.warn('[CONTENT] not-a-jpeg-head', elementId, sig(head));
-    //   // JPEG이면 보통 ff d8 ff e0 / ff d8 ff e1 이런 식으로 찍혀야 함
-    // }
-
-    if (mimeType.startsWith('image/jpeg')) {
-      const head = new Uint8Array(ab.slice(0, 4));
-      const hex = [...head]
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join(' ');
-      if (!(head[0] === 0xff && head[1] === 0xd8)) {
-        console.warn('[CONTENT] not-a-jpeg-head', elementId, hex);
-      }
-    }
-
-    const u8 = new Uint8Array(ab.slice(0, 8));
-    console.log(
-      '[CONTENT] BYTES',
-      elementId,
-      mimeType,
-      filename,
-      'len=',
-      ab.byteLength,
-      'head=',
-      Array.from(u8)
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join(' '),
-    );
 
     items.push({
       elementId,
       mimeType,
-      filename,
-      size: sendBlob.size,
+      size: blob.size,
       pageUrl,
       imageMetadata: {
         width: img.naturalWidth || img.width,
         height: img.naturalHeight || img.height,
         alt: img.alt || null,
-        src:
-          (img as HTMLImageElement).currentSrc ||
-          (img as HTMLImageElement).src ||
-          null,
+        src: img.currentSrc || img.src || null,
       },
       imageData: ab,
     } as any);
+
+    // 👇 디버그 로그에 저장
+    debugLogs.push({
+      id: elementId,
+      mime: mimeType,
+      size: blob.size,
+      head,
+      src: (img.currentSrc || img.src || "").slice(0, 120)
+    });
   }
+
+  if (!items.length) return;
+
+  // ==== ✅ 여기서 한 
+  // ===================================
+
+  inflightCount += items.length;
 
   const payload: ImageBatchPayload = {
     url: pageUrl,
@@ -322,9 +385,9 @@ async function scanViewportAndSend() {
     reqId: genReqId(),
   };
 
-  console.log('contentPage', payload);
   emitImageBatch(payload);
 }
+
 
 function observeLazyAndSendOnSettle() {
   const obs = new MutationObserver((muts) => {
@@ -341,7 +404,7 @@ function observeLazyAndSendOnSettle() {
 
           // 자식 아래에 IMG가 우루루 생기는 케이스 커버
           el?.querySelectorAll?.('img')?.forEach((img) => {
-            markPending(img as HTMLImageElement); // ✅ 중첩 추가 즉시
+            markPending(img as HTMLImageElement); // 중첩 추가 즉시
             meaningful = true;
           });
         }
@@ -352,7 +415,7 @@ function observeLazyAndSendOnSettle() {
           t.tagName === 'IMG' &&
           (m.attributeName === 'src' || m.attributeName === 'srcset')
         ) {
-          markPending(t as HTMLImageElement); // ✅ src 변하면 즉시 "분석중"
+          markPending(t as HTMLImageElement); // src 변하면 즉시 "분석중"
           meaningful = true;
         }
       }
@@ -392,6 +455,7 @@ function ensureOverlayCSS() {
   const s = document.createElement('style');
   s.id = 'cv-overlay-style';
   s.textContent = `
+  [data-cv-wrap="1"] { position:relative !important; display:inline-block !important; }
   /* 이미지 블러(이미 있던 스타일) */
   img[data-cv-id].cv-blurred {
     filter: blur(16px) saturate(0.7) brightness(0.9) !important;
@@ -408,39 +472,33 @@ function ensureOverlayCSS() {
     [data-cv-wrap="1"] { position: relative !important; }
     
     .cv-overlay {
-position: absolute; inset: 0;
-display: flex; align-items: center; justify-content: center;
-pointer-events: none;
-}
-.cv-overlay[data-state="loading"] {
-background: rgba(0,0,0,0.25);
-backdrop-filter: blur(1px);
-}
-.cv-overlay[data-state="blurred"] {
-background: rgba(0,0,0,0.35);
-}
-.cv-overlay-inner {
-  display: flex;
-  gap: .5rem;
-  align-items: center;
-  justify-content: center;
-  padding-block: .7em;
-  padding-inline: 1em;
-  background: rgba(0,0,0,0.35);
-  color: #fff;
-  line-height: 1.2;
-  font-weight: 600;
-  text-shadow: 0 1px 2px rgba(0,0,0,.4);
-  user-select: none;
-  max-width: 100%;
-  box-sizing: border-box;
-  border-radius: 12px;
-  }
-  .cv-spinner {
-    width: 1em;
-    height: 1em;
-    border-radius: 50%;
-    border: .18em solid rgba(255,255,255,0.35);
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+      }
+      .cv-overlay[data-state="loading"] {
+        background: rgba(0,0,0,0.25);
+        backdrop-filter: blur(1px);
+        }
+        .cv-overlay[data-state="blurred"] {
+          background: rgba(0,0,0,0.35);
+          }
+          .cv-overlay-inner {
+            display: flex; gap: .5rem; align-items: center; justify-content: center;
+            padding-block: .7em;
+            padding-inline: 1em;
+            background: rgba(0,0,0,0.35);
+            color: #fff;
+            line-height: 1.2;
+            font-weight: 600;
+            text-shadow: 0 1px 2px rgba(0,0,0,.4);
+            user-select: none;
+            max-width: 100%;
+            box-sizing: border-box;
+            }
+            .cv-spinner {
+              width: 1em; height: 1em; border-radius: 50%;
+              border: .18em solid rgba(255,255,255,0.35);
     border-top-color: #fff;
     animation: cvspin 1s linear infinite;
     }
@@ -465,13 +523,11 @@ background: rgba(0,0,0,0.35);
 function parentWrapForOverlay(img: HTMLImageElement): HTMLElement {
   const parent = img.parentElement!;
   if (!parent) return document.body; // 극단적 fallback
-  // 레이아웃 영향 적은 position:relative만 살짝 부여
-  if (getComputedStyle(parent).position === 'static') {
-    parent.setAttribute('data-cv-wrap', '1');
-    (parent as HTMLElement).style.position = 'relative';
-  } else {
-    parent.setAttribute('data-cv-wrap', '1');
-  }
+  parent.setAttribute('data-cv-wrap', '1');
+  const s = parent as HTMLElement;
+  if (getComputedStyle(s).position === 'static') s.style.position = 'relative';
+  // 부모가 이미지 너비를 따르도록
+  s.style.display = 'inline-block';
   return parent as HTMLElement;
 }
 
@@ -509,6 +565,16 @@ function mkOverlay(
   ov.className = 'cv-overlay';
   ov.setAttribute('data-for', elementId);
   ov.setAttribute('data-state', state);
+
+  // 🔧 IMG 실제 렌더 크기에 맞춤
+  const r = img.getBoundingClientRect();
+  (ov as HTMLElement).style.width = r.width + 'px';
+  (ov as HTMLElement).style.height = r.height + 'px';
+  (ov as HTMLElement).style.pointerEvents = 'none';
+  ov.style.left = '0';
+  ov.style.top = '0';
+  ov.style.right = 'auto';
+  ov.style.bottom = 'auto';
 
   const inner = document.createElement('div');
   inner.className = 'cv-overlay-inner';
@@ -577,6 +643,7 @@ function removeOverlay(elementId: string) {
   im?.classList.remove('cv-blurred-temp');
 }
 
+
 function markPending(img: HTMLImageElement) {
   const id = ensureId(img);
   // 이미 걸려 있으면 스킵
@@ -590,33 +657,33 @@ export function applyImageDecisions(payload: ImageDecisionPayload) {
   ensureOverlayCSS();
 
   for (const r of payload.results || []) {
+    // 동시성 카운터 감소 & 로딩 메타 정리
+    inflightCount = Math.max(0, inflightCount - 1);
+    endLoading(r.elementId);
+
     const img = document.querySelector(
       `img[data-cv-id="${CSS.escape(r.elementId)}"]`,
     ) as HTMLImageElement | null;
 
     if (img) {
       const keyNow = processKeyFor(img);
-      inflightKeyById.delete(r.elementId);
       doneKeys.add(keyNow);
-    } else {
-      inflightKeyById.delete(r.elementId);
     }
+    inflightKeyById.delete(r.elementId);
 
     // 1) 로딩 제거
     removeOverlay(r.elementId);
 
-    // 2) 블러/해제
+    // 2) 최종 블러/해제
     if (img) {
       if (r.shouldBlur) {
-        img.classList.add('cv-blurred'); // 영구 블러
-
-        const reason = r.shouldBlur
-          ? `필터링 완료\n사유:${mapCategoryToKo(r.primaryCategory)}`
-          : '필터링 완료';
-
+        img.classList.add('cv-blurred');      // 영구 블러
+        img.classList.remove('cv-blurred-temp');
+        const reason = `필터링 완료\n사유:${mapCategoryToKo(r.primaryCategory)}`;
         mkOverlay(img, r.elementId, 'blurred', reason);
       } else {
-        img.classList.remove('cv-blurred'); // 원상복귀
+        img.classList.remove('cv-blurred');
+        img.classList.remove('cv-blurred-temp');
       }
     }
   }
@@ -626,11 +693,7 @@ export function initImageBlur() {
   ensureStyle();
   ensureOverlayCSS();
 
-  //
-  Array.from(document.querySelectorAll('img'))
-    .filter(inViewport)
-    .forEach((img) => markPending(img as HTMLImageElement));
-
+  
   scanViewportAndSend(); // 초기 스캔+전송
   observeLazyAndSendOnSettle(); // 지연/lazy 로드 정착 후 재전송
 }

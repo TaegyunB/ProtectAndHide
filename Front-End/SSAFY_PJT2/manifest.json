@@ -23,7 +23,7 @@
     "service_worker": "src/background.ts",
     "type": "module"
   },
-  "permissions": ["storage", "tabs", "offscreen"],
+  "permissions": ["storage", "tabs", "offscreen", "scripting"],
 
   "host_permissions": [
     "http://localhost:8000/*",
@@ -34,6 +34,7 @@
     "https://*/*",
     "http://*/*",
     "https://i.ytimg.com/*",
+    "https://*.ytimg.com/*",
     "https://yt3.ggpht.com/*"
   ],
 
@@ -44,6 +45,7 @@
       "run_at": "document_start",
       "all_frames": false
     }
+    
   ],
 
   "web_accessible_resources": [
