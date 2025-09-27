@@ -5,6 +5,7 @@ import { initIconMenu } from "./iconMenu";
 import { ensureStyle, ensureOverlayCSS } from "./imageBlur";
 import { initYoutubeScan } from "./youtubeScan";
 import { initImageScan } from "./imageScan";
+import { initTextFilter } from "./textFilter/initTextFilter";
 
 console.log("[CONTENT] boot — id:", chrome.runtime?.id);
 
@@ -13,20 +14,20 @@ function takeoverPrelockToArmed() {
   const pre = document.getElementById('cv-prelock-style') as HTMLStyleElement | null;
   if (!pre) return;
   pre.textContent = `
-    img:not([data-cv-armed="1"]) {
-      filter: blur(12px) saturate(0.8) brightness(0.95) !important;
-      transition: none !important;
+  img:not([data-cv-armed="1"]) {
+    filter: blur(12px) saturate(0.8) brightness(0.95) !important;
+    transition: none !important;
     }
-  `;
-}
-
-function inViewport(el: Element): boolean {
-  const r = el.getBoundingClientRect();
-  const H = window.innerHeight || document.documentElement.clientHeight;
-  const W = window.innerWidth || document.documentElement.clientWidth;
-  return r.bottom > 0 && r.right > 0 && r.top < H && r.left < W;
-}
-
+    `;
+  }
+  
+  function inViewport(el: Element): boolean {
+    const r = el.getBoundingClientRect();
+    const H = window.innerHeight || document.documentElement.clientHeight;
+    const W = window.innerWidth || document.documentElement.clientWidth;
+    return r.bottom > 0 && r.right > 0 && r.top < H && r.left < W;
+  }
+  
 // 보이는 IMG에 바로 “무장+임시 블러”만 적용(UX 부드럽게)
 function armVisibleImgsLite() {
   const imgs = Array.from(document.querySelectorAll('img')).filter(inViewport);
@@ -43,6 +44,7 @@ function armVisibleImgsLite() {
   armVisibleImgsLite();
 
   initBridge();
+  initTextFilter();
   // try { initViewportLoader(); } catch {}
   try { initIconMenu(); } catch {}
 

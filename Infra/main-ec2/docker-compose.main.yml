@@ -1,5 +1,6 @@
 # Infra/main-ec2/docker-compose.main.yml
 # version: '3.8'
+#
 
 services:
   # =====================================================================
@@ -81,6 +82,7 @@ services:
   #   networks:
   #     - main-network
   #   restart: "no"                           # 빌드 완료 후 자동 종료
+  #
 
   common-backend:
     build:
@@ -89,7 +91,7 @@ services:
     container_name: main-backend
     ports:
       - "127.0.0.1:8080:8080"
-      - "127.0.0.1:9092:9092"
+      - "0.0.0.0:9092:9092"
     environment:
       - FASTAPI_IMAGE_URL=http://fastapi-ai-image-service:8000  # 컨테이너명이랑 일치
       - FASTAPI_TEXT_URL=http://fastapi-ai-text-service:8000  # 컨테이너명이랑 일치
@@ -116,6 +118,9 @@ services:
       - extension-downloads:/var/www/html/downloads
       - ./extension-web:/var/www/html/extension
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro  # nginx.conf 마운트
+      # SSL 인증서 볼륨
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot
     depends_on:
       - fastapi-ai-image-service
       - fastapi-ai-text-service

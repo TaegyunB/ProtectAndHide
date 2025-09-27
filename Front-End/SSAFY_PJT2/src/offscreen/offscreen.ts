@@ -9,14 +9,76 @@ import type {
 import { IPC_TOPICS } from '../content/ipc/events';
 import { websocket } from './ws/socket';
 
+// 타입 정의들
+interface SocketClient {
+  id?: string;
+  io?: {
+    engine?: {
+      id?: string;
+    };
+  };
+  emit: (
+    event: string,
+    data?: unknown,
+    callback?: (ack: unknown) => void,
+  ) => void;
+  on: (event: string, callback: (data?: unknown) => void) => void;
+  once: (event: string, callback: (data: unknown) => void) => void;
+  off: (event: string, callback?: (data: unknown) => void) => void;
+}
+
+interface ErrorSocketDto {
+  isError: true;
+  errorCode: string;
+  message: string;
+}
+
+interface ConnectError {
+  message?: string;
+}
+
+interface RuntimeMessage {
+  topic: 'OFFSCREEN:SOCKET_EMIT';
+  event: string;
+  data: unknown;
+  timeoutMs?: number;
+}
+
+interface SocketEmitResponse {
+  ok: boolean;
+  note: string;
+}
+
+interface SettingsAckMessage {
+  topic: 'OFFSCREEN:SETTINGS_ACK';
+  data: unknown;
+}
+
+interface SettingsErrorMessage {
+  topic: 'OFFSCREEN:SETTINGS_ERROR';
+  data: unknown;
+}
+
+interface GenericErrorMessage {
+  topic: 'OFFSCREEN:GENERIC_ERROR';
+  error: string;
+  event: string;
+}
+
+interface GenericAckMessage {
+  topic: 'OFFSCREEN:GENERIC_ACK';
+  event: string;
+  data: unknown;
+}
+
 declare global {
   interface Window {
-    sio: SocketIOClient.Socket;
+    sio: SocketClient;
     sioPing: (note?: string) => void;
   }
 }
 
-const sio: any = websocket;
+const sio: SocketClient = websocket as SocketClient;
 
 window.sio = sio;
 window.sioPing = (note = 'manual') => sio.emit('ping', { note, t: Date.now() });
@@ -95,28 +157,181 @@ function relayToBG(topic: IpcEnvelope['topic'], data: unknown, tabId?: number) {
   bgPort.postMessage(env);
 }
 
-// ---------- Socket.IO wiring ----------
+/**
+ * reqId -> tabId 매핑
+ * - content에서 올라온 배치(reqId 포함)가 어느 탭에서 온 건지 기억
+ * - 서버 decisions 응답에 reqId가 그대로 오므로, 그걸로 역매핑해서 해당 탭으로만 전달
+ */
+const reqTab = new Map<string, number>();
+
+// ---------- Socket.IO wiring (emit/on) ----------
 sio.on('connect', () => {
-  const id = (sio as any).id || sio.io?.engine?.id || '(no-id)';
+  const id = sio.id || sio.io?.engine?.id || '(no-id)';
   console.log('[OFF] Socket.IO connected', id);
 });
 
-sio.on('connect_error', (err: any) => {
-  console.error('[OFF] socket connect_error:', err?.message || err);
+sio.on('connect_error', (err: unknown) => {
+  const error = err as ConnectError;
+  console.error('[OFF] socket connect_error:', error?.message || err);
 });
 
-(sio as any).on?.('reconnect_attempt', (n: number) => {
-  console.warn('[OFF] socket reconnect_attempt:', n);
-});
-(sio as any).on?.('reconnect', (n: number) => {
-  console.log('[OFF] socket reconnect:', n);
+sio.on('reconnect', (n: unknown) => {
+  console.log('[OFF] socket reconnect attempt:', n);
 });
 
-// 서버 → BG
-sio.on('pong', (d: any) => {
+// 서버 → 오프스크린 → BG
+sio.on('pong', (d: unknown) => {
   console.log('[OFF] PONG', d);
   relayToBG('OFFSCREEN:PONG', d);
 });
+
+sio.on('config', (cfg: unknown) => relayToBG('OFFSCREEN:CONFIG', cfg));
+
+sio.on('decisions', (payload: unknown) => {
+  const decisionsPayload = payload as DecisionsPayload & { reqId?: string };
+  let tabId: number | undefined;
+
+  if (decisionsPayload?.reqId && reqTab.has(decisionsPayload.reqId)) {
+    tabId = reqTab.get(decisionsPayload.reqId);
+    reqTab.delete(decisionsPayload.reqId);
+  }
+
+  console.log(
+    `[OFF] decisions 수신: targets=${
+      decisionsPayload?.targets?.length ?? 0
+    } reqId=${decisionsPayload?.reqId}`,
+  );
+  relayToBG('OFFSCREEN:DECISIONS', decisionsPayload, tabId);
+});
+
+
+// ====== 핵심 추가: SETTINGS 업데이트 릴레이 ======
+chrome.runtime.onMessage.addListener((msg: unknown, _sender, sendResponse) => {
+  const message = msg as RuntimeMessage;
+
+  if (!message || message.topic !== 'OFFSCREEN:SOCKET_EMIT') return;
+
+  const { event, data, timeoutMs = 7000 } = message;
+
+  // settings-update: 서버가 별도 이벤트로 응답하므로 ACK 콜백을 쓰지 않는다.
+  if (event === 'settings-update') {
+    let settled = false;
+
+    const onSuccess = (payload: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+
+      const successMessage: SettingsAckMessage = {
+        topic: 'OFFSCREEN:SETTINGS_ACK',
+        data: payload,
+      };
+      chrome.runtime.sendMessage(successMessage);
+    };
+
+    const onError = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+
+      const errorMessage: SettingsErrorMessage = {
+        topic: 'OFFSCREEN:SETTINGS_ERROR',
+        data: err,
+      };
+      chrome.runtime.sendMessage(errorMessage);
+    };
+
+    const cleanup = () => {
+      sio.off('setting-updated', onSuccess);
+      sio.off('settings-updated', onSuccess);
+      sio.off('error', onError);
+      clearTimeout(timer);
+    };
+
+    // 서버가 둘 중 하나로 성공을 알려줄 수 있음
+    sio.once('setting-updated', onSuccess);
+    sio.once('settings-updated', onSuccess);
+    // 서버 표준 에러 이벤트
+    sio.once('error', onError);
+
+    const timer = setTimeout(() => {
+      const timeoutError: ErrorSocketDto = {
+        isError: true,
+        errorCode: 'CL108',
+        message: 'Timeout waiting for settings-updated',
+      };
+      onError(timeoutError);
+    }, timeoutMs);
+
+    try {
+      sio.emit('settings-update', data);
+    } catch (e) {
+      const error = e as Error;
+      const socketError: ErrorSocketDto = {
+        isError: true,
+        errorCode: 'SO101',
+        message: error?.message || 'Socket emit failed',
+      };
+      onError(socketError);
+    }
+
+    // sendMessage 콜백 기대를 충족시켜 콘솔 경고 방지
+    const response: SocketEmitResponse = {
+      ok: true,
+      note: 'deferred-by-server-event',
+    };
+    sendResponse?.(response);
+    return true; // async
+  }
+
+  // ====== 일반 이벤트 기본 처리 (ACK 콜백 사용) ======
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (!settled) {
+      settled = true;
+      const errorMessage: GenericErrorMessage = {
+        topic: 'OFFSCREEN:GENERIC_ERROR',
+        error: 'Timeout waiting for ACK',
+        event,
+      };
+      chrome.runtime.sendMessage(errorMessage);
+    }
+  }, timeoutMs);
+
+  try {
+    sio.emit(event, data, (ack: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+
+      const ackMessage: GenericAckMessage = {
+        topic: 'OFFSCREEN:GENERIC_ACK',
+        event,
+        data: ack,
+      };
+      chrome.runtime.sendMessage(ackMessage);
+    });
+  } catch (e) {
+    if (!settled) {
+      settled = true;
+      clearTimeout(timer);
+      const error = e as Error;
+
+      const errorMessage: GenericErrorMessage = {
+        topic: 'OFFSCREEN:GENERIC_ERROR',
+        event,
+        error: error?.message || String(e),
+      };
+      chrome.runtime.sendMessage(errorMessage);
+    }
+  }
+
+  const response: SocketEmitResponse = {
+    ok: true,
+    note: 'ack-will-arrive-async',
+  };
+  sendResponse?.(response);
+  return true; // async
 sio.on('config', (cfg: any) => relayToBG('OFFSCREEN:CONFIG', cfg));
 
 // ---------- reqId → tabId 매핑 ----------
@@ -571,28 +786,6 @@ chrome.runtime.onMessage.addListener((msg: any, _sender, sendResponse) => {
 bgPort.onDisconnect.addListener(() => {
   console.warn('[OFF] BG port disconnected');
 });
-
-// ===== (원본 보존) 아래는 WS 예전 코드 주석 블럭 유지 =====
-// const client = new WSClient();
-// function relayToBG(topic: string, data: unknown) {
-//   const envelop: IpcEnvelope = { topic: topic as any, data };
-//   port.postMessage(envelop);
-// }
-// client.on((msg) => handleServerMessage(msg, relayToBG));
-// client.connect();
-// port.onMessage.addListener((msg: IpcEnvelope) => {
-//   // content -> BG -> offscreen 라우팅된 배치
-//   if (msg.topic === IPC_TOPICS.TEXT_BATCH) {
-//     const batch = msg.data as TextBatchPayload;
-//     client.send({
-//       type: WS_TOPICS.ANALYZE_TEXT,
-//       payload: batch,
-//       reqId: batch.reqId,
-//     });
-//   }
-// });
-
-// // 이하 WebSocket 샘플/주석 원형 유지 (생략)
 
 // ---------- 서버 → BG ----------
 sio.on(

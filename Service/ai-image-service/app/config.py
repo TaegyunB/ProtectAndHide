@@ -22,7 +22,7 @@ IMG_SIZE = int(os.getenv("IMG_SIZE", "192"))
 TOPK     = int(os.getenv("TOPK", "3"))
 
 # 허용 MIME 타입
-ALLOWED_MIME = set(os.getenv("ALLOWED_MIME", "image/jpeg,image/png,image/webp","image/avif").split(","))
+ALLOWED_MIME = set(os.getenv("ALLOWED_MIME", "image/jpeg,image/png,image/webp,image/avif").split(","))
 
 def infer_model_version(path: Path) -> str:
     """파일 수정시각을 섞어 간단 버전 문자열 생성 (로그/응답에 표시용)."""

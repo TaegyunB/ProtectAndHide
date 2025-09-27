@@ -1,13 +1,17 @@
 // src/types/interfaces/api.ts
 
+// DEV = true : npm run dev 실행 시
+// DEV = false : npm run build 실행 시
 export const API_BASE_URL: string =
-  (import.meta as any).env?.VITE_API_BASE_URL?.replace(/\/+$/, "") || "http://127.0.0.1:8000";
+  import.meta.env?.VITE_API_BASE_URL?.replace(/\/+$/, '') ||
+  (import.meta.env.DEV ? 'http://127.0.0.1:8000' : 'https://j13a207.p.ssafy.io');
 
 export const SOCKET_IO_BASE: string =
-  (import.meta as any).env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, "") || "http://127.0.0.1:9092";
+  import.meta.env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, '') ||
+  (import.meta.env.DEV ? 'http://127.0.0.1:9092' : 'https://j13a207.p.ssafy.io');
 
 export const SOCKET_IO_PATH: string =
-  (import.meta as any).env?.VITE_SOCKET_IO_PATH || "/socket.io";
+  import.meta.env?.VITE_SOCKET_IO_PATH || '/socket.io';
 
 // API 응답 타입 정의
 export interface ApiResponse<T = unknown> {
@@ -38,5 +42,14 @@ export interface UseApiReturn<T> {
   error: string | null; // 에러 메시지 (에러 표시용)
 }
 
-export const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
-export const wsUrl = `${scheme}://${window.location.host}/ws`;
+// WebSocket URL (환경별 자동 선택)
+export const wsUrl = import.meta.env.DEV
+  ? 'ws://127.0.0.1:9092/ws'
+  : 'wss://j13a207.p.ssafy.io/ws';
+
+// Socket.IO URL (환경별 자동 선택)
+export const socketIOUrl = SOCKET_IO_BASE;
+
+// 로컬 fallback URLs
+export const LOCAL_API_BASE_URL = 'http://127.0.0.1:8000';
+export const LOCAL_SOCKET_IO_BASE = 'http://127.0.0.1:9092';

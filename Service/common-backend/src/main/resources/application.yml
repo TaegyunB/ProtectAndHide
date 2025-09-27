@@ -83,13 +83,13 @@ ai:
   text:
     base-url: "http://localhost:8002"
   timeout-ms:  # HTTP 요청 관련 타임아웃
-    connect: 1500
-    read: 2500
-    write: 2500
-  retry:
-    max-attempts: 3
-    backoff-ms: 200
-    jitter: 0.3
+    connect: 150000
+    read: 25000
+    write: 25000
+#  retry:
+#    max-attempts: 3
+#    backoff-ms: 200
+#    jitter: 0.3
   upload:
     max-bytes: 10485760  # 10MB
 
@@ -120,7 +120,7 @@ spring:
   data:
     redis:
       host: redis  # Docker 컨테이너 간 통신: 서비스명으로 접근
-      port: 6380   # Docker Compose에서 설정한 환경변수 REDIS_PORT=6380 사용
+      port: 6379
 
 # AI 컨테이너 설정 (컨테이너 간 네트워크 통신)
 ai:

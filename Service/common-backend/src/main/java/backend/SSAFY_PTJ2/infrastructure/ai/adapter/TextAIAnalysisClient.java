@@ -254,6 +254,6 @@ public class TextAIAnalysisClient implements AIAnalysisClient {
      * 70% 이상의 확신도에서 혐오 표현으로 판단
      */
     private double getDefaultThreshold() {
-        return 0.7;
+        return 0.5;
     }
 }

@@ -22,7 +22,7 @@ const IMG_DEFAULTS: ImageFilterSettings = {
 
 const CATEGORY_LABELS: Record<ImageFilterCategory, string> = {
   CRIME: '범죄',
-  ACCIDENT: '사건사고',
+  ACCIDENT: '참사',
   HORROR: '공포',
   GORE: '고어',
   SEXUAL: '성적 컨텐츠',
