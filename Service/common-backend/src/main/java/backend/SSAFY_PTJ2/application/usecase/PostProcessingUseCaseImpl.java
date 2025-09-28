@@ -1,5 +1,6 @@
 package backend.SSAFY_PTJ2.application.usecase;
 
+import backend.SSAFY_PTJ2.adapter.api.dto.ImageAnalysisSocketResponse;
 import backend.SSAFY_PTJ2.domain.common.dto.AnalysisResult;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingResult;
@@ -7,6 +8,7 @@ import backend.SSAFY_PTJ2.domain.common.dto.UserSettings;
 import backend.SSAFY_PTJ2.domain.common.service.SessionFilterService;
 import backend.SSAFY_PTJ2.domain.imagefilter.ImageLabels;
 import backend.SSAFY_PTJ2.domain.imagefilter.dto.ImageFilterSettings;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -28,6 +30,7 @@ import java.util.*;
 public class PostProcessingUseCaseImpl implements PostProcessingUseCase {
 
     private final SessionFilterService sessionFilterService;
+    private final ObjectMapper objectMapper;
 
     @Override
     public ProcessingResult executePostProcessing(ProcessingRequest originalRequest, AnalysisResult analysisResult, long actualProcessingTimeMs) {
@@ -148,9 +151,14 @@ public class PostProcessingUseCaseImpl implements PostProcessingUseCase {
     public AnalysisResult applyUserSettings(AnalysisResult analysisResult, UserSettings userSettings) {
         log.debug("개인 설정 적용 - 사용자 ID: {}", userSettings != null ? userSettings.getSessionId() : "null");
 
-        if (analysisResult == null || !analysisResult.isSuccess() || userSettings == null) {
-            log.warn("개인 설정을 가져오는 것에 문제가 생겨서 필터링은 전부 패스로 정합니다.");
+        if (analysisResult == null || !analysisResult.isSuccess()) {
             return analysisResult;
+        }
+
+        // 사용자 설정이 없으면 모든 혐오 이미지를 가리도록 처리
+        if (userSettings == null) {
+            log.info("사용자 설정이 없어서 AI가 혐오로 판단한 모든 이미지를 가립니다.");
+            return applyDefaultFilteringPolicy(analysisResult);
         }
 
         // 이미지 결과 필터링
@@ -214,53 +222,85 @@ public class PostProcessingUseCaseImpl implements PostProcessingUseCase {
         log.debug("응답 변환 - 요청 ID: {}, 처리시간: {}ms, 캐시: {}",
             originalRequest.getRequestId(), processingTimeMs, fromCache);
 
-        // 임시 구현: ACK 응답 형식으로 변환 (사용자 설정 무시, hateful = shouldBlur)
-        Map<String, Object> ackResponseData = createTempAckResponse(analysisResult, processingTimeMs);
+        // ACK 응답 형식으로 변환 (사용자 설정이 이미 적용된 상태)
+        ImageAnalysisSocketResponse ackResponseData = createSocketResponse(analysisResult, processingTimeMs);
+
+        // ImageAnalysisSocketResponse를 Map으로 변환
+        Map<String, Object> postProcessedDataMap = objectMapper.convertValue(ackResponseData, Map.class);
 
         return ProcessingResult.builder()
             .requestId(originalRequest.getRequestId())
             .success(true)
             .completedAt(LocalDateTime.now())
             .analysisResult(analysisResult)
-            .postProcessedData(ackResponseData) // ACK 응답용 데이터
+            .postProcessedData(postProcessedDataMap) // ACK 응답용 데이터
             .processingTimeMs(processingTimeMs)
             .fromCache(fromCache)
             .build();
     }
 
     /**
-     * 임시 구현: AnalysisResult를 ACK 응답 형식으로 변환
-     * 사용자 설정은 무시하고 hateful = shouldBlur로 단순 변환
+     * AnalysisResult를 ImageAnalysisSocketResponse로 변환
+     * 사용자 설정이 이미 적용된 AnalysisResult를 기반으로 최종 응답 생성
      */
-    private Map<String, Object> createTempAckResponse(AnalysisResult analysisResult, long processingTimeMs) {
-        List<Map<String, Object>> results = new ArrayList<>();
+    private ImageAnalysisSocketResponse createSocketResponse(AnalysisResult analysisResult, long processingTimeMs) {
+        List<ImageAnalysisSocketResponse.ImageResultItem> results = new ArrayList<>();
 
         if (analysisResult != null && analysisResult.getImageResults() != null) {
             for (AnalysisResult.ImageAnalysisItem imageItem : analysisResult.getImageResults()) {
-                Map<String, Object> resultItem = new HashMap<>();
-                resultItem.put("elementId", imageItem.getImageId());
-                resultItem.put("shouldBlur", imageItem.isHateful()); // 임시: hateful = shouldBlur
-                resultItem.put("confidence", imageItem.getConfidenceScore());
+                boolean shouldBlur = imageItem.isHateful();
 
-                // primaryCategory: shouldBlur가 true면 첫 번째 카테고리, false면 null
+                // primaryCategory: shouldBlur가 true일 때만 첫 번째 카테고리 설정, false면 null
                 String primaryCategory = null;
-                if (imageItem.isHateful() &&
+                if (shouldBlur &&
                     imageItem.getDetectedCategories() != null &&
                     !imageItem.getDetectedCategories().isEmpty()) {
                     primaryCategory = imageItem.getDetectedCategories().get(0);
                 }
-                resultItem.put("primaryCategory", primaryCategory);
+
+                ImageAnalysisSocketResponse.ImageResultItem resultItem =
+                    ImageAnalysisSocketResponse.ImageResultItem.builder()
+                        .elementId(imageItem.getImageId())
+                        .shouldBlur(shouldBlur)
+                        .confidence(imageItem.getConfidenceScore())
+                        .primaryCategory(primaryCategory)
+                        .build();
 
                 results.add(resultItem);
             }
         }
 
-        Map<String, Object> ackResponse = new HashMap<>();
-        ackResponse.put("processingTime", processingTimeMs);
-        ackResponse.put("processedAt", java.time.Instant.now().toString());
-        ackResponse.put("results", results);
+        return ImageAnalysisSocketResponse.builder()
+            .processingTime(processingTimeMs)
+            .processedAt(java.time.Instant.now().toString())
+            .results(results)
+            .build();
+    }
 
-        return ackResponse;
+    /**
+     * 사용자 설정이 없을 때 적용할 기본 필터링 정책
+     * AI가 혐오로 판단한 모든 이미지를 가리도록 처리 (shouldBlur = true)
+     */
+    private AnalysisResult applyDefaultFilteringPolicy(AnalysisResult analysisResult) {
+        List<AnalysisResult.ImageAnalysisItem> filteredImageResults = null;
+
+        if (analysisResult.getImageResults() != null) {
+            filteredImageResults = analysisResult.getImageResults().stream()
+                .map(imageResult -> {
+                    // AI가 혐오로 판단한 이미지는 모두 가림 (isHateful 유지)
+                    // AI가 혐오가 아니라고 판단한 이미지는 그대로 유지
+                    return imageResult;
+                }).toList();
+        }
+
+        return AnalysisResult.builder()
+            .success(analysisResult.isSuccess())
+            .analysisType(analysisResult.getAnalysisType())
+            .imageResults(filteredImageResults)
+            .textResults(analysisResult.getTextResults())
+            .processingStats(analysisResult.getProcessingStats())
+            .additionalData(analysisResult.getAdditionalData())
+            .build();
     }
 
     @Override

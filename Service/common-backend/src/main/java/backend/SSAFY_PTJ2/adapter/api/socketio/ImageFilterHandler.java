@@ -1,6 +1,7 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
 import backend.SSAFY_PTJ2.adapter.api.dto.ImageAnalysisSocketRequest;
+import backend.SSAFY_PTJ2.adapter.api.dto.ImageAnalysisSocketResponse;
 import backend.SSAFY_PTJ2.application.ProcessingOrchestrator;
 import backend.SSAFY_PTJ2.domain.common.dto.ImageProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
@@ -62,7 +63,7 @@ public class ImageFilterHandler {
                 List<ImageAnalysisSocketRequest> imageDataList = Arrays.asList(imageDataArray);
 
                 // 🔍 디버깅용: 이미지 파일 저장
-                //saveImageFilesForDebugging(imageDataList);
+                saveImageFilesForDebugging(imageDataList);
 
                 ImageProcessingRequest batchRequest = convertToImageProcessingRequest(
                     imageDataList, client.getSessionId().toString(), requestId);
@@ -221,21 +222,10 @@ public class ImageFilterHandler {
 
     /**
      * ProcessingResult를 클라이언트 응답 형식으로 변환
-     * TODO: 개발자 D가 클라이언트 응답 스펙에 맞게 구현
+     * 새로운 응답 DTO 형식에 맞게 변환합니다.
      */
     private Object convertToClientResponse(ProcessingResult result) {
-        // TODO: Notion 명세에 맞는 응답 형식으로 변환
-        // - 혐오 이미지 감지 여부
-        // - 카테고리별 분류 결과
-        // - 신뢰도 점수 등
-
-        return Map.of(
-            "requestId", result.getRequestId(),
-            "success", result.isSuccess(),
-            "analysisResult", result.getAnalysisResult(),
-            "processingTime", result.getProcessingTimeMs(),
-            "fromCache", result.isFromCache()
-        );
+        return ImageAnalysisSocketResponse.fromProcessingResult(result);
     }
 
     /**
