@@ -67,4 +67,8 @@
   .color-ad {
     background-color: #f5d97d44;
   }
+
+  .cv-blurred:hover {
+    filter: none !important;
+  }
 }

@@ -10,6 +10,8 @@ export const SOCKET_IO_BASE: string =
   import.meta.env?.VITE_SOCKET_IO_BASE?.replace(/\/+$/, '') ||
   (import.meta.env.DEV ? 'http://127.0.0.1:9092' : 'https://j13a207.p.ssafy.io');
 
+console.log("[API] SOCKET_IO_BASE =", SOCKET_IO_BASE);
+
 export const SOCKET_IO_PATH: string =
   import.meta.env?.VITE_SOCKET_IO_PATH || '/socket.io';
 

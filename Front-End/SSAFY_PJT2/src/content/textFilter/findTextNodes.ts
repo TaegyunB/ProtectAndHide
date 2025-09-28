@@ -36,6 +36,8 @@ export function extractTextNodesFrom(rootElement: HTMLElement): TextNodeInfo[] {
       if (
         node.parentElement &&
         !node.parentElement.classList.contains('blur-default') &&
+        node.parentElement.parentElement &&
+        !node.parentElement.parentElement.classList.contains('cv-text') &&
         !['SCRIPT', 'STYLE', 'BUTTON', 'I'].includes(
           node.parentElement.tagName,
         ) &&

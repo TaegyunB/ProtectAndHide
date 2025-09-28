@@ -43,6 +43,9 @@ export function ensureStyle() {
     filter: blur(16px) saturate(0.7) brightness(0.9) !important;
     transition: filter .2s ease;
   }
+  img[data-cv-id].cv-blurred:hover {
+    filter: none !important;
+  }
   img[data-cv-id].cv-blurred-temp {
     filter: blur(12px) saturate(0.8) brightness(0.95) !important;
     transition: filter .2s ease;
@@ -122,6 +125,9 @@ export function ensureOverlayCSS() {
   img[data-cv-id].cv-blurred {
     filter: blur(16px) saturate(0.7) brightness(0.9) !important;
     transition: filter .2s ease;
+  }
+  img[data-cv-id].cv-blurred:hover {
+    filter: none !important;
   }
   /* 로딩 중 블러 */
   img[data-cv-id].cv-blurred-temp {
