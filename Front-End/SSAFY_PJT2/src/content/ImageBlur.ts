@@ -302,6 +302,14 @@ export function markPending(img: HTMLImageElement) {
 // === 최종 블러 적용 ===
 export function applyImageDecisions(payload: ImageDecisionPayload) {
   ensureStyle();
+
+  // 에러가 있는 경우 에러 처리 (타입 확장)
+  const extendedPayload = payload as any;
+  if (extendedPayload.error) {
+    applyImageError();
+    return;
+  }
+
   for (const r of payload.results || []) {
     removeOverlay(r.elementId);
     const img = document.querySelector(`img[data-cv-id="${CSS.escape(r.elementId)}"]`) as HTMLImageElement | null;
@@ -313,5 +321,23 @@ export function applyImageDecisions(payload: ImageDecisionPayload) {
     } else {
       img.classList.remove('cv-blurred', 'cv-blurred-temp');
     }
+  }
+}
+
+// === 에러 처리 ===
+export function applyImageError() {
+  ensureStyle();
+
+  // 분석중인 모든 이미지를 에러 상태로 변경
+  const pendingImages = document.querySelectorAll('img.cv-blurred-temp');
+
+  for (const img of pendingImages) {
+    const elementId = (img as HTMLImageElement).dataset.cvId;
+    if (!elementId) continue;
+
+    removeOverlay(elementId);
+    (img as HTMLImageElement).classList.add('cv-blurred');
+    (img as HTMLImageElement).classList.remove('cv-blurred-temp');
+    mkOverlay(img as HTMLImageElement, elementId, 'blurred', '서버 오류');
   }
 }

@@ -153,20 +153,31 @@ function headHex(ab, n = 8) {
 function normalizeImageAck(ack, reqId) {
   if (!ack) return { results: [], reqId };
 
-  // 새로운 ImageAnalysisSocketResponse 구조 처리
-  if (ack.results && Array.isArray(ack.results)) {
+  // ImageAnalysisSocketResponse 구조 검증: processingTime, processedAt, results 필수
+  if (ack.hasOwnProperty('processingTime') &&
+      ack.hasOwnProperty('processedAt') &&
+      ack.results && Array.isArray(ack.results)) {
+    // 정상적인 ImageAnalysisSocketResponse
     return {
       results: ack.results,
-      reqId: reqId, // 서버에서 reqId를 보내지 않으므로 클라이언트 reqId 사용
+      reqId: reqId,
       processingTime: ack.processingTime,
       processedAt: ack.processedAt
     };
   }
 
-  // 기존 호환성을 위한 처리
-  if (Array.isArray(ack)) return { results: ack, reqId };
-
-  return { results: [], reqId };
+  // ImageAnalysisSocketResponse 구조가 아닌 경우 = 에러 응답
+  console.error('[OFF] Invalid response format (not ImageAnalysisSocketResponse):', ack);
+  return {
+    results: [],
+    reqId,
+    error: {
+      message: ack.message || '서버 오류',
+      errorCode: ack.errorCode || 'INVALID_RESPONSE',
+      category: ack.category || '시스템 오류',
+      originalResponse: ack
+    }
+  };
 }
 
 /* =========================
