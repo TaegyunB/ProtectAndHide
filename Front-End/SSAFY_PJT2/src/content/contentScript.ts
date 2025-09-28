@@ -47,30 +47,57 @@ function armVisibleImgsLite() {
 
   initBridge();
 
-  // 텍스트 필터링 설정 확인 후 조건부 실행
+  // 전체 필터링 및 개별 필터링 설정 확인 후 조건부 실행
   try {
     const settings = await getSettings();
-    if (settings.filterText?.enabled) {
+    const isFilteringEnabled = settings.filteringEnabled !== false;
+    const isImageFilterEnabled = settings.filterImage?.enabled !== false;
+    const isTextFilterEnabled = settings.filterText?.enabled !== false;
+
+    console.log('[CONTENT] 필터링 설정:', {
+      전체필터링: isFilteringEnabled,
+      이미지필터링: isImageFilterEnabled,
+      텍스트필터링: isTextFilterEnabled
+    });
+
+    // 텍스트 필터링
+    if (isFilteringEnabled && isTextFilterEnabled) {
       console.log('[CONTENT] 텍스트 필터링 활성화됨');
       initTextFilter();
     } else {
       console.log('[CONTENT] 텍스트 필터링 비활성화됨 - 건너뜀');
     }
+
+    // 이미지 필터링
+    if (isFilteringEnabled && isImageFilterEnabled) {
+      console.log('[CONTENT] 이미지 필터링 활성화됨');
+
+      // 유튜브면 유튜브 스캔, 아니면 일반 스캔
+      if (location.hostname.includes('youtube.com')) {
+        initYoutubeScan();
+      } else {
+        initImageScan();
+      }
+    } else {
+      console.log('[CONTENT] 이미지 필터링 비활성화됨 - 이미지를 바로 표시');
+      // prelock 스타일 제거하여 이미지가 바로 보이도록 함
+      const prelockStyle = document.getElementById('cv-prelock-style');
+      if (prelockStyle) {
+        prelockStyle.remove();
+      }
+      // 이미 적용된 임시 블러 클래스도 제거
+      document.querySelectorAll('img.cv-blurred-temp').forEach(img => {
+        img.classList.remove('cv-blurred-temp');
+      });
+    }
   } catch (e) {
-    console.warn('[CONTENT] 설정 로드 실패, 텍스트 필터 건너뜀:', e);
+    console.warn('[CONTENT] 설정 로드 실패, 모든 필터링 건너뜀:', e);
   }
 
   // try { initViewportLoader(); } catch {}
   try { initIconMenu(); } catch {}
 
-  // 표시 관련 CSS(한 번만)
+  // 표시 관련 CSS(한 번만) - 나중에 사용할 수 있도록 항상 로드
   ensureStyle();
   ensureOverlayCSS();
-
-  // 유튜브면 유튜브 스캔, 아니면 일반 스캔
-  if (location.hostname.includes('youtube.com')) {
-    initYoutubeScan();
-  } else {
-    initImageScan();
-  }
 })();

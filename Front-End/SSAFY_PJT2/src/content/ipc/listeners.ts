@@ -1,7 +1,8 @@
 // src/content/ipc/listeners.ts
 import type { IpcEnvelope, TextAnalysisResponse, FilteredIndex } from "../../types/realtime";
 import { IPC_TOPICS } from "./events";
-import { applyImageDecisions } from "../imageBlur";
+import { applyImageDecisions, processKeyFor } from "../imageBlur";
+import { markDoneKey } from "../imageScan";
 
 function ensureSentenceBlurStyle() {
   if (document.getElementById("cv-text-blur-style")) return;
@@ -24,6 +25,17 @@ export function registerContentListeners(port: chrome.runtime.Port) {
 
     if (msg.topic === IPC_TOPICS.IMAGE_RESULTS) {
       const payload = msg.data as import("../../types/realtime").ImageDecisionPayload;
+
+      // 처리된 이미지들을 완료 상태로 마킹하여 중복 처리 방지
+      for (const result of payload.results || []) {
+        const img = document.querySelector(`img[data-cv-id="${CSS.escape(result.elementId)}"]`) as HTMLImageElement;
+        if (img) {
+          const key = processKeyFor(img);
+          markDoneKey(key);
+          console.log('[CONTENT] Marked image as done:', { elementId: result.elementId, key });
+        }
+      }
+
       // 지연 로딩 등으로 이미지가 늦게 생길 수 있으니 약간 딜레이 후 적용
       setTimeout(() => applyImageDecisions(payload), 0);
     }

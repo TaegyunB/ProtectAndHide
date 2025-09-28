@@ -146,6 +146,26 @@ function headHex(ab, n = 8) {
     .join(' ');
 }
 
+/**
+ * Socket.IO 바이너리 전송 시 추가되는 0x04 헤더 제거 (O(1))
+ * @param {ArrayBuffer} buffer - 원본 이미지 버퍼
+ * @returns {ArrayBuffer} - 0x04 헤더가 제거된 버퍼
+ */
+function removeSocketIOBinaryHeader(buffer) {
+  if (!buffer || buffer.byteLength === 0) return buffer;
+
+  const uint8Array = new Uint8Array(buffer);
+
+  // 첫 바이트가 0x04인지 확인
+  if (uint8Array[0] === 0x04) {
+    console.log('[OFF] Removing Socket.IO binary header (0x04) from image data');
+    // ArrayBuffer.slice()는 메모리 뷰만 조정 (O(1))
+    return buffer.slice(1);
+  }
+
+  return buffer;
+}
+
 /* =========================
  * Normalize server acks
  * ========================= */
@@ -266,7 +286,7 @@ bgPort.onMessage.addListener(async (msg) => {
               if (fetched && fetched.byteLength > 0) {
                 it.imageData = fetched;
                 it.size = fetched.byteLength;
-                console.log('[OFF][DEBUG] headHex', headHex(fetched, 8), src);
+                // console.log('[OFF][DEBUG] headHex', headHex(fetched, 8), src);
               } else {
                 console.warn('[OFF] failed to fetch thumb', src);
               }
@@ -335,8 +355,10 @@ bgPort.onMessage.addListener(async (msg) => {
           reqId,
           totalIn: p.images?.length ?? 0,
           usable: buffers.length,
+          totalChunks,
+          chunkSize: CHUNK,
           approxBytes: buffers.reduce((n, ab) => n + (ab?.byteLength ?? 0), 0),
-          ids: metas.slice(0, 5).map((x) => x.elementId),
+          allElementIds: metas.map((x) => x.elementId),
         });
 
         for (let i = 0; i < buffers.length; i += CHUNK) {
@@ -346,7 +368,7 @@ bgPort.onMessage.addListener(async (msg) => {
 
           const payload = metasChunk.map((meta, idx) => ({
             ...meta,
-            imageData: buffersChunk[idx],
+            imageData: removeSocketIOBinaryHeader(buffersChunk[idx]),
             reqId: p.reqId,
           }));
 
@@ -374,8 +396,9 @@ bgPort.onMessage.addListener(async (msg) => {
 
           console.log('[OFF] → image-analysis emit', {
             reqId: p.reqId,
-            chunk: chunkNo,
+            chunk: `${chunkNo}/${totalChunks}`,
             count: payload.length,
+            elementIds: payload.map(x => x.elementId),
             socketConnected: sio.connected,
             socketId: sio.id,
             socketUrl: sio.io?.engine?.uri || 'unknown'
@@ -385,8 +408,11 @@ bgPort.onMessage.addListener(async (msg) => {
             try {
               console.log('[OFF] ← image-analysis ACK received', {
                 reqId: p.reqId,
-                chunk: chunkNo,
+                chunk: `${chunkNo}/${totalChunks}`,
                 ackType: typeof ack,
+                hasResults: !!ack?.results,
+                resultsCount: ack?.results?.length || 0,
+                hasError: !!ack?.error || ack?.success === false,
                 ack: ack
               });
 
@@ -400,6 +426,15 @@ bgPort.onMessage.addListener(async (msg) => {
             }
           });
         }
+
+        // 모든 청크 전송 완료 요약
+        console.log('[OFF] ✅ All chunks sent', {
+          reqId,
+          totalChunks,
+          totalImages: buffers.length,
+          chunkSize: CHUNK,
+          lastChunkSize: buffers.length % CHUNK || CHUNK
+        });
       })();
       break;
     }
