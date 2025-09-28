@@ -1,4 +1,4 @@
-// src/content/ImageBlur.ts
+// src/content/imageBlur.ts
 import type { ImageDecisionPayload } from '../types/realtime';
 
 // === 식별/크기 판정 ===

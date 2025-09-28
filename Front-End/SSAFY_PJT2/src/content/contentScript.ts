@@ -2,6 +2,7 @@
 import { initBridge } from "./bridge";
 // import { initViewportLoader } from "./viewportLoader";
 import { initIconMenu } from "./iconMenu";
+
 import { ensureStyle, ensureOverlayCSS } from "./imageBlur";
 import { initYoutubeScan } from "./youtubeScan";
 import { initImageScan } from "./imageScan";

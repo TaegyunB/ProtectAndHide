@@ -1,7 +1,7 @@
 // src/content/YoutubeScan.ts
 import type { ImageItem, ImageBatchPayload } from '../types/realtime';
 import { emitImageBatch } from './ipc/emits';
-import { ensureId, isTooSmallToAnalyze, processKeyFor, markPending} from './imageBlur';
+import { ensureId, isTooSmallToAnalyze, processKeyFor, markPending } from './imageBlur';
 
 
 const SUPPORTED = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
