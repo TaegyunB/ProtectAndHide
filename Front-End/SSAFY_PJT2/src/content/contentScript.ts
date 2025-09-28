@@ -7,6 +7,7 @@ import { ensureStyle, ensureOverlayCSS } from "./imageBlur";
 import { initYoutubeScan } from "./youtubeScan";
 import { initImageScan } from "./imageScan";
 import { initTextFilter } from "./textFilter/initTextFilter";
+import { getSettings } from "../utils/settings";
 
 console.log("[CONTENT] boot — id:", chrome.runtime?.id);
 
@@ -40,12 +41,25 @@ function armVisibleImgsLite() {
   }
 }
 
-(function main() {
+(async function main() {
   takeoverPrelockToArmed();
   armVisibleImgsLite();
 
   initBridge();
-  initTextFilter();
+
+  // 텍스트 필터링 설정 확인 후 조건부 실행
+  try {
+    const settings = await getSettings();
+    if (settings.filterText?.enabled) {
+      console.log('[CONTENT] 텍스트 필터링 활성화됨');
+      initTextFilter();
+    } else {
+      console.log('[CONTENT] 텍스트 필터링 비활성화됨 - 건너뜀');
+    }
+  } catch (e) {
+    console.warn('[CONTENT] 설정 로드 실패, 텍스트 필터 건너뜀:', e);
+  }
+
   // try { initViewportLoader(); } catch {}
   try { initIconMenu(); } catch {}
 

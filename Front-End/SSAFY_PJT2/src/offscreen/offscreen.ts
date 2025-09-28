@@ -1,9 +1,7 @@
 
 // src/offscreen/offscreen.ts
 
-// @ts-nocheck  
-
-// src/offscreen/offscreen.ts
+// @ts-nocheck
 import type {
   IpcEnvelope,
   ImageBatchPayload,
@@ -154,8 +152,20 @@ function headHex(ab, n = 8) {
 /** @param {any} ack @param {string=} reqId */
 function normalizeImageAck(ack, reqId) {
   if (!ack) return { results: [], reqId };
-  if (Array.isArray(ack?.results)) return { results: ack.results, reqId: ack.reqId ?? reqId };
+
+  // 새로운 ImageAnalysisSocketResponse 구조 처리
+  if (ack.results && Array.isArray(ack.results)) {
+    return {
+      results: ack.results,
+      reqId: reqId, // 서버에서 reqId를 보내지 않으므로 클라이언트 reqId 사용
+      processingTime: ack.processingTime,
+      processedAt: ack.processedAt
+    };
+  }
+
+  // 기존 호환성을 위한 처리
   if (Array.isArray(ack)) return { results: ack, reqId };
+
   return { results: [], reqId };
 }
 
@@ -164,12 +174,25 @@ function normalizeImageAck(ack, reqId) {
  * ========================= */
 sio.on('connect', () => {
   const id = sio.id || sio.io?.engine?.id || '(no-id)';
-  console.log('[OFF] Socket.IO connected', id);
+  console.log('[OFF] Socket.IO connected', {
+    socketId: id,
+    connected: sio.connected,
+    url: sio.io?.engine?.uri || 'unknown'
+  });
 });
 sio.on('connect_error', (err) => {
-  console.error('[OFF] socket connect_error:', err?.message || err);
+  console.error('[OFF] socket connect_error:', {
+    message: err?.message || err,
+    code: err?.code,
+    description: err?.description,
+    context: err?.context,
+    type: err?.type
+  });
 });
 sio.on?.('reconnect', (n) => console.log('[OFF] socket reconnect:', n));
+sio.on('disconnect', (reason) => {
+  console.warn('[OFF] Socket.IO disconnected:', reason);
+});
 sio.on('pong', (d) => {
   console.log('[OFF] PONG', d);
   relayToBG('OFFSCREEN:PONG', d);
@@ -338,14 +361,28 @@ bgPort.onMessage.addListener(async (msg) => {
             console.groupEnd();
           } catch {}
 
+          console.log('[OFF] → image-analysis emit', {
+            reqId: p.reqId,
+            chunk: chunkNo,
+            count: payload.length,
+            socketConnected: sio.connected,
+            socketId: sio.id,
+            socketUrl: sio.io?.engine?.uri || 'unknown'
+          });
+
           sio.emit('image-analysis', payload, (ack) => {
             try {
+              console.log('[OFF] ← image-analysis ACK received', {
+                reqId: p.reqId,
+                chunk: chunkNo,
+                ackType: typeof ack,
+                ack: ack
+              });
+
               const tabId = pickTabIdFromReqId(p.reqId);
               const decisions = normalizeImageAck(ack, p.reqId);
               trackCategories(decisions.results);
-              
-              console.log('응답',ack);
-              
+
               relayToBG(IPC_TOPICS.IMAGE_RESULTS, decisions, tabId);
             } catch (e) {
               console.warn('[OFF] image-analysis ack handling failed:', e);
@@ -371,27 +408,6 @@ sio.on('text-analysis:result', (data) => {
 
   console.log('[OFF] ← text-analysis:result', { total, preview, reqId: data?.reqId, tabId });
   relayToBG(IPC_TOPICS.DECISIONS, data, tabId);
-});
-
-sio.on('image-analysis', (data) => {
-  const tabId = pickTabIdFromReqId(data?.reqId);
-  console.log('[OFF] ← image-analysis:result', {
-    total: Array.isArray(data?.results) ? data.results.length : 0,
-    reqId: data?.reqId,
-    tabId,
-  });
-  relayToBG(IPC_TOPICS.IMAGE_RESULTS, data, tabId);
-});
-
-sio.on('decisions', (payload) => {
-  const tabId = pickTabIdFromReqId(payload?.reqId);
-  console.log('[OFF] ← decisions', {
-    type: Array.isArray(payload?.results) ? 'image' : 'unknown',
-    count: payload?.results?.length ?? 0,
-    reqId: payload?.reqId,
-    tabId,
-  });
-  relayToBG('OFFSCREEN:DECISIONS', payload, tabId);
 });
 
 /* =========================
