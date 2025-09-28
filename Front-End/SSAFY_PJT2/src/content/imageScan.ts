@@ -133,7 +133,16 @@ function scheduleSend() {
   }, wait);
 }
 
+function markAllImagesPending() {
+  document.querySelectorAll('img').forEach(img => {
+    if (!isTooSmallToAnalyze(img)) {
+      markPending(img);
+    }
+  });
+}
+
 export function initImageScan() {
+  markAllImagesPending(); // 즉시 모든 이미지를 분석중으로
   scanViewportAndSend();
   observeLazyAndSendOnSettle();
 }
