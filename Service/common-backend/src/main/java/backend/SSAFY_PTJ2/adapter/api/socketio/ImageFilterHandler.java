@@ -1,6 +1,7 @@
 package backend.SSAFY_PTJ2.adapter.api.socketio;
 
 import backend.SSAFY_PTJ2.adapter.api.dto.ImageAnalysisSocketRequest;
+import backend.SSAFY_PTJ2.adapter.api.dto.ImageAnalysisSocketResponse;
 import backend.SSAFY_PTJ2.application.ProcessingOrchestrator;
 import backend.SSAFY_PTJ2.domain.common.dto.ImageProcessingRequest;
 import backend.SSAFY_PTJ2.domain.common.dto.ProcessingRequest;
@@ -61,8 +62,11 @@ public class ImageFilterHandler {
                 // 1. 배열을 리스트로 변환 후 ImageProcessingRequest로 변환
                 List<ImageAnalysisSocketRequest> imageDataList = Arrays.asList(imageDataArray);
 
+                // Socket.IO 바이너리 헤더 0x04 제거 (O(1))
+                removeSocketIOBinaryHeaders(imageDataList);
+
                 // 🔍 디버깅용: 이미지 파일 저장
-                //saveImageFilesForDebugging(imageDataList);
+                // saveImageFilesForDebugging(imageDataList);
 
                 ImageProcessingRequest batchRequest = convertToImageProcessingRequest(
                     imageDataList, client.getSessionId().toString(), requestId);
@@ -154,6 +158,52 @@ public class ImageFilterHandler {
     }
 
     /**
+     * Socket.IO 바이너리 전송 시 추가되는 0x04 헤더 제거 (O(1))
+     * Socket.IO Engine.IO 프로토콜에서 BINARY_EVENT 타입을 나타내는 0x04 바이트를 제거합니다.
+     *
+     * @param imageDataList 이미지 데이터 리스트 (in-place 수정)
+     */
+    private void removeSocketIOBinaryHeaders(List<ImageAnalysisSocketRequest> imageDataList) {
+        for (ImageAnalysisSocketRequest request : imageDataList) {
+            byte[] imageData = request.getImageData();
+
+            if (imageData != null && imageData.length > 0 && imageData[0] == 0x04) {
+                // System.arraycopy 사용하여 효율적으로 헤더 제거 (O(1))
+                byte[] cleanData = new byte[imageData.length - 1];
+                System.arraycopy(imageData, 1, cleanData, 0, imageData.length - 1);
+
+                // ImageAnalysisSocketRequest의 imageData 필드 업데이트
+                // (리플렉션 또는 setter 메서드 사용 필요)
+                updateImageData(request, cleanData);
+
+                log.debug("Socket.IO 바이너리 헤더 0x04 제거 완료 - ElementId: {}, 원본크기: {}bytes, 정리후크기: {}bytes",
+                    request.getElementId(), imageData.length, cleanData.length);
+            }
+        }
+    }
+
+    /**
+     * ImageAnalysisSocketRequest의 imageData 필드를 업데이트합니다.
+     *
+     * @param request 업데이트할 요청 객체
+     * @param newImageData 새로운 이미지 데이터
+     */
+    private void updateImageData(ImageAnalysisSocketRequest request, byte[] newImageData) {
+        try {
+            // ImageAnalysisSocketRequest에 setter가 있다면 사용
+            if (request instanceof backend.SSAFY_PTJ2.adapter.api.dto.ImageAnalysisSocketRequest) {
+                // DTO 패턴이라면 새 객체 생성이 필요할 수 있음 - 임시로 리플렉션 사용
+                var field = request.getClass().getDeclaredField("imageData");
+                field.setAccessible(true);
+                field.set(request, newImageData);
+            }
+        } catch (Exception e) {
+            log.warn("ImageData 업데이트 실패 - ElementId: {}, 오류: {}",
+                request.getElementId(), e.getMessage());
+        }
+    }
+
+    /**
      * 🔍 디버깅용: 이미지 파일 저장
      * 클라이언트에서 전송된 이미지가 서버에 정상적으로 도착했는지 확인하기 위해
      * temp/{elementId} 경로에 실제 이미지 파일로 저장합니다.
@@ -221,21 +271,10 @@ public class ImageFilterHandler {
 
     /**
      * ProcessingResult를 클라이언트 응답 형식으로 변환
-     * TODO: 개발자 D가 클라이언트 응답 스펙에 맞게 구현
+     * 새로운 응답 DTO 형식에 맞게 변환합니다.
      */
     private Object convertToClientResponse(ProcessingResult result) {
-        // TODO: Notion 명세에 맞는 응답 형식으로 변환
-        // - 혐오 이미지 감지 여부
-        // - 카테고리별 분류 결과
-        // - 신뢰도 점수 등
-
-        return Map.of(
-            "requestId", result.getRequestId(),
-            "success", result.isSuccess(),
-            "analysisResult", result.getAnalysisResult(),
-            "processingTime", result.getProcessingTimeMs(),
-            "fromCache", result.isFromCache()
-        );
+        return ImageAnalysisSocketResponse.fromProcessingResult(result);
     }
 
     /**

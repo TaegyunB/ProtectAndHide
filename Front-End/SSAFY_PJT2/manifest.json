@@ -23,38 +23,49 @@
     "service_worker": "src/background.ts",
     "type": "module"
   },
-  "permissions": ["storage", "tabs", "offscreen"],
+  "permissions": ["storage", "tabs", "offscreen", "scripting"],
 
   "host_permissions": [
     "http://localhost:8000/*",
     "http://127.0.0.1:9092/*",
     "http://localhost:9092/*",
+    "https://news.naver.com/*",
+    "ws://j13a207.p.ssafy.io/*",
+    "wss://j13a207.p.ssafy.io/*",
     "http://j13a207.p.ssafy.io/*",
     "https://j13a207.p.ssafy.io/*",
-    "ws://j13a207.p.ssafy.io/*",
-    "wss://j13a207.p.ssafy.io/*"
+    "https://*/*",
+    "http://*/*",
+    "https://i.ytimg.com/*",
+    "https://*.ytimg.com/*",
+    "https://yt3.ggpht.com/*",
+    "https://imgnews.pstatic.net/*", 
+    "https://n.news.naver.com/*"     
   ],
 
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
       "js": ["src/content/contentScript.ts"],
-      "run_at": "document_idle",
+      "run_at": "document_start",
       "all_frames": false
     }
+    
   ],
 
   "web_accessible_resources": [
     {
       "resources": [
         "src/assets/icons/logo.png",
-        "src/offscreen/offscreen.html",
-        "src/offscreen/offscreen.*"
+        "offscreen.html",
+        "offscreen.*"
       ],
       "matches": ["<all_urls>"]
     }
   ],
   "content_security_policy": {
+
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src 'self' http://127.0.0.1:9092 ws://127.0.0.1:9092 http://localhost:9092 ws://localhost:9092 http://j13a207.p.ssafy.io:9092 ws://j13a207.p.ssafy.io:9092 https://j13a207.p.ssafy.io wss://j13a207.p.ssafy.io https://j13a207.p.ssafy.io:9092 wss://j13a207.p.ssafy.io:9092;"
+  
   }
 }
