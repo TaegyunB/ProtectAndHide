@@ -36,25 +36,23 @@ public class WebClientConfig {
     private WebClient baseWebClient(String baseUrl, AIClientProperties props) {
         HttpClient httpClient = HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, props.getTimeoutMs().getConnect())
-                .responseTimeout(Duration.ofMillis(props.getTimeoutMs().getRead()))
-                .doOnConnected(conn -> conn
-                        .addHandlerLast(new ReadTimeoutHandler(props.getTimeoutMs().getRead(), TimeUnit.MILLISECONDS))
-                        .addHandlerLast(new WriteTimeoutHandler(props.getTimeoutMs().getWrite(), TimeUnit.MILLISECONDS))
-                );
+                .responseTimeout(Duration.ofMillis(props.getTimeoutMs().getRead()));
 
-        // 최소 로깅: 요청 라인 + 상태코드
-        ExchangeFilterFunction minimalLog = ExchangeFilterFunction.ofRequestProcessor(req -> {
-            System.out.println("[AI-REQ] " + req.method() + " " + req.url());
+        // 강화된 로깅: 요청/응답
+        ExchangeFilterFunction enhancedLog = ExchangeFilterFunction.ofRequestProcessor(req -> {
+            long startTime = System.currentTimeMillis();
+            System.out.println("[AI-REQ] " + req.method() + " " + req.url() + " at " + startTime);
             return Mono.just(req);
         }).andThen(ExchangeFilterFunction.ofResponseProcessor(res -> {
-            System.out.println("[AI-RES] " + res.statusCode());
+            long endTime = System.currentTimeMillis();
+            System.out.println("[AI-RES] " + res.statusCode() + " completed at " + endTime);
             return Mono.just(res);
         }));
 
         return WebClient.builder()
                 .baseUrl(baseUrl)
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
-                .filter(minimalLog)
+                .filter(enhancedLog)
                 .build();
     }
 }
