@@ -1,7 +1,7 @@
 // src/content/ipc/listeners.ts
 import type { IpcEnvelope, TextAnalysisResponse, FilteredIndex } from "../../types/realtime";
 import { IPC_TOPICS } from "./events";
-import { applyImageDecisions, processKeyFor } from "../ImageBlur";
+import { applyImageDecisions, processKeyFor } from "../imageBlur";
 import { markDoneKey } from "../imageScan";
 
 function ensureSentenceBlurStyle() {
