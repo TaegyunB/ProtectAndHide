@@ -84,8 +84,8 @@ ai:
     base-url: "http://localhost:8002"
   timeout-ms:  # HTTP 요청 관련 타임아웃
     connect: 150000
-    read: 25000
-    write: 25000
+    read: 60000
+    write: 60000
 #  retry:
 #    max-attempts: 3
 #    backoff-ms: 200
