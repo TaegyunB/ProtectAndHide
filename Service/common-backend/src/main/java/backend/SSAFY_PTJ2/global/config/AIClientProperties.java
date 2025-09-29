@@ -22,9 +22,9 @@ public class AIClientProperties {
 
     @Getter @Setter
     public static class TimeoutMs {
-        private int connect = 1500;
-        private int read = 2500;
-        private int write = 2500;
+        private int connect = 15000000;
+        private int read = 25000000;
+        private int write = 2500000;
     }
 
     @Getter @Setter
